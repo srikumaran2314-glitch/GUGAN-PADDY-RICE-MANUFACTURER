@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useMemo } from 'react';
 import { 
   FileText, 
   Download, 
@@ -13,18 +13,37 @@ import {
   BarChart3,
   Scale,
   Boxes,
-  PieChart
+  PieChart as PieChartIcon,
+  FileDown
 } from 'lucide-react';
 import { collection, onSnapshot, query, orderBy, where, getDocs } from 'firebase/firestore';
 import { db } from '../firebase';
 import { motion, AnimatePresence } from 'motion/react';
+import { 
+  BarChart, 
+  Bar, 
+  XAxis, 
+  YAxis, 
+  CartesianGrid, 
+  Tooltip, 
+  ResponsiveContainer, 
+  Cell,
+  PieChart,
+  Pie,
+  Legend
+} from 'recharts';
+import jsPDF from 'jspdf';
+import 'jspdf-autotable';
 
 export default function Reports() {
-  const [reportType, setReportType] = useState('inventory'); // Default to inventory
+  const [reportType, setReportType] = useState('inventory');
   const [dateRange, setDateRange] = useState({ 
     start: new Date(new Date().setDate(new Date().getDate() - 30)).toISOString().split('T')[0], 
     end: new Date().toISOString().split('T')[0] 
   });
+  const [categoryFilter, setCategoryFilter] = useState('All');
+  const [clientFilter, setClientFilter] = useState('All');
+  
   const [financialData, setFinancialData] = useState<any[]>([]);
   const [riceEntries, setRiceEntries] = useState<any[]>([]);
   const [processingOutputs, setProcessingOutputs] = useState<any[]>([]);
@@ -73,7 +92,7 @@ export default function Reports() {
   };
 
   // Report Calculations
-  const getInventoryReport = () => {
+  const inventoryReport = useMemo(() => {
     const stock: any = {
       paddy: 0,
       whiteRice: 0,
@@ -85,7 +104,7 @@ export default function Reports() {
       stock.paddy += entry.bags;
     });
 
-    unloading_logs: unloadingLogs.forEach(log => {
+    unloadingLogs.forEach(log => {
       stock.paddy -= log.bagsUnloaded;
     });
 
@@ -96,15 +115,18 @@ export default function Reports() {
     });
 
     dispatchLogs.forEach(log => {
-      // Assuming dispatch logs specify what was delivered, but for simplicity:
       stock.whiteRice -= log.bagsDelivered;
     });
 
     return stock;
-  };
+  }, [riceEntries, unloadingLogs, processingOutputs, dispatchLogs]);
 
-  const getPLStatement = () => {
-    const filteredFinancial = filterByDate(financialData);
+  const plStatement = useMemo(() => {
+    let filteredFinancial = filterByDate(financialData);
+    if (categoryFilter !== 'All') {
+      filteredFinancial = filteredFinancial.filter(f => f.category === categoryFilter);
+    }
+
     const revenue = filteredFinancial.filter(f => f.type === 'Revenue');
     const expenses = filteredFinancial.filter(f => f.type === 'Expense');
 
@@ -121,11 +143,32 @@ export default function Reports() {
     const totalRevenue = revenue.reduce((sum, r) => sum + r.amount, 0);
     const totalExpenses = expenses.reduce((sum, e) => sum + e.amount, 0);
 
-    return { revenueByCategory, expensesByCategory, totalRevenue, totalExpenses, netProfit: totalRevenue - totalExpenses };
-  };
+    const chartData = [
+      { name: 'Revenue', value: totalRevenue, color: '#22c55e' },
+      { name: 'Expense', value: totalExpenses, color: '#ef4444' }
+    ];
 
-  const getYieldReport = () => {
-    const filteredEntries = filterByDate(riceEntries, 'createdAt'); // Using createdAt for entries
+    const revenuePieData = Object.entries(revenueByCategory).map(([name, value]) => ({ name, value }));
+    const expensePieData = Object.entries(expensesByCategory).map(([name, value]) => ({ name, value }));
+
+    return { 
+      revenueByCategory, 
+      expensesByCategory, 
+      totalRevenue, 
+      totalExpenses, 
+      netProfit: totalRevenue - totalExpenses,
+      chartData,
+      revenuePieData,
+      expensePieData
+    };
+  }, [financialData, dateRange, categoryFilter]);
+
+  const yieldReport = useMemo(() => {
+    let filteredEntries = filterByDate(riceEntries, 'createdAt');
+    if (clientFilter !== 'All') {
+      filteredEntries = filteredEntries.filter(e => e.clientName === clientFilter);
+    }
+
     const yieldData = filteredEntries.map(entry => {
       const output = processingOutputs.find(o => o.entryId === entry.id);
       return {
@@ -143,7 +186,7 @@ export default function Reports() {
       : 0;
 
     return { yieldData, avgYield };
-  };
+  }, [riceEntries, processingOutputs, dateRange, clientFilter]);
 
   const exportToCSV = () => {
     let headers: string[] = [];
@@ -151,20 +194,17 @@ export default function Reports() {
     let filename = `report_${reportType}_${new Date().toISOString().split('T')[0]}.csv`;
 
     if (reportType === 'inventory') {
-      const stock = getInventoryReport();
       headers = ['Item', 'Current Stock (Bags)'];
-      rows = Object.entries(stock).map(([item, count]) => [item, count]);
+      rows = Object.entries(inventoryReport).map(([item, count]) => [item, count]);
     } else if (reportType === 'p&l') {
-      const pl = getPLStatement();
       headers = ['Category', 'Type', 'Amount'];
       rows = [
-        ...Object.entries(pl.revenueByCategory).map(([cat, amt]) => [cat, 'Revenue', amt]),
-        ...Object.entries(pl.expensesByCategory).map(([cat, amt]) => [cat, 'Expense', amt])
+        ...Object.entries(plStatement.revenueByCategory).map(([cat, amt]) => [cat, 'Revenue', amt]),
+        ...Object.entries(plStatement.expensesByCategory).map(([cat, amt]) => [cat, 'Expense', amt])
       ];
     } else if (reportType === 'yield') {
-      const { yieldData } = getYieldReport();
       headers = ['Date', 'Client', 'Input Weight (kg)', 'Output Weight (kg)', 'Yield %'];
-      rows = yieldData.map(d => [d.date, d.client, d.inputWeight, d.outputWeight, d.yield]);
+      rows = yieldReport.yieldData.map(d => [d.date, d.client, d.inputWeight, d.outputWeight, d.yield]);
     }
 
     const csvContent = [headers, ...rows].map(e => e.join(',')).join('\n');
@@ -174,6 +214,63 @@ export default function Reports() {
     link.download = filename;
     link.click();
   };
+
+  const exportToPDF = () => {
+    const doc = new jsPDF();
+    const title = `Gugan Paddy - ${reportType.toUpperCase()} REPORT`;
+    doc.setFontSize(18);
+    doc.text(title, 14, 22);
+    doc.setFontSize(11);
+    doc.text(`Generated on: ${new Date().toLocaleString()}`, 14, 30);
+    doc.text(`Date Range: ${dateRange.start} to ${dateRange.end}`, 14, 36);
+
+    if (reportType === 'inventory') {
+      (doc as any).autoTable({
+        startY: 45,
+        head: [['Item', 'Current Stock (Bags)']],
+        body: Object.entries(inventoryReport).map(([item, count]) => [item, count]),
+        theme: 'grid'
+      });
+    } else if (reportType === 'p&l') {
+      const pl = plStatement;
+      doc.text(`Total Revenue: Rs. ${pl.totalRevenue.toLocaleString()}`, 14, 45);
+      doc.text(`Total Expenses: Rs. ${pl.totalExpenses.toLocaleString()}`, 14, 51);
+      doc.text(`Net Profit: Rs. ${pl.netProfit.toLocaleString()}`, 14, 57);
+
+      (doc as any).autoTable({
+        startY: 65,
+        head: [['Category', 'Type', 'Amount']],
+        body: [
+          ...Object.entries(pl.revenueByCategory).map(([cat, amt]) => [cat, 'Revenue', `Rs. ${amt.toLocaleString()}`]),
+          ...Object.entries(pl.expensesByCategory).map(([cat, amt]) => [cat, 'Expense', `Rs. ${amt.toLocaleString()}`])
+        ],
+        theme: 'grid'
+      });
+    } else if (reportType === 'yield') {
+      const y = yieldReport;
+      doc.text(`Average Yield: ${y.avgYield.toFixed(2)}%`, 14, 45);
+      (doc as any).autoTable({
+        startY: 55,
+        head: [['Date', 'Client', 'Input (kg)', 'Output (kg)', 'Yield %']],
+        body: y.yieldData.map(d => [d.date, d.client, d.inputWeight, d.outputWeight, `${d.yield.toFixed(2)}%`]),
+        theme: 'grid'
+      });
+    }
+
+    doc.save(`report_${reportType}_${new Date().toISOString().split('T')[0]}.pdf`);
+  };
+
+  const categories = useMemo(() => {
+    const cats = new Set<string>();
+    financialData.forEach(f => cats.add(f.category));
+    return ['All', ...Array.from(cats)];
+  }, [financialData]);
+
+  const clients = useMemo(() => {
+    const cls = new Set<string>();
+    riceEntries.forEach(e => cls.add(e.clientName));
+    return ['All', ...Array.from(cls)];
+  }, [riceEntries]);
 
   if (loading) {
     return (
@@ -190,13 +287,22 @@ export default function Reports() {
           <h3 className="text-2xl font-bold">Business Intelligence</h3>
           <p className="text-white/40">Analyze operational efficiency and financial performance</p>
         </div>
-        <button 
-          onClick={exportToCSV}
-          className="btn-primary flex items-center gap-2"
-        >
-          <Download size={18} />
-          Export Report
-        </button>
+        <div className="flex gap-3">
+          <button 
+            onClick={exportToCSV}
+            className="btn-secondary flex items-center gap-2"
+          >
+            <Download size={18} />
+            CSV
+          </button>
+          <button 
+            onClick={exportToPDF}
+            className="btn-primary flex items-center gap-2"
+          >
+            <FileDown size={18} />
+            PDF
+          </button>
+        </div>
       </div>
 
       {/* Report Selectors & Filters */}
@@ -206,7 +312,7 @@ export default function Reports() {
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             {[
               { id: 'inventory', label: 'Stock Inventory', icon: Boxes, color: 'text-accent-yellow' },
-              { id: 'p&l', label: 'Profit & Loss', icon: PieChart, color: 'text-accent-green' },
+              { id: 'p&l', label: 'Profit & Loss', icon: PieChartIcon, color: 'text-accent-green' },
               { id: 'yield', label: 'Production Yield', icon: Scale, color: 'text-accent-green' }
             ].map((report) => (
               <button
@@ -228,26 +334,54 @@ export default function Reports() {
         </div>
 
         <div className="glass-card p-6 space-y-4">
-          <label className="text-xs text-white/40 uppercase font-bold block">Date Range Filter</label>
+          <label className="text-xs text-white/40 uppercase font-bold block">Filters</label>
           <div className="space-y-3">
-            <div className="space-y-1">
-              <span className="text-[10px] text-white/20 uppercase">From</span>
-              <input 
-                type="date" 
-                className="input-field w-full text-sm"
-                value={dateRange.start}
-                onChange={(e) => setDateRange({...dateRange, start: e.target.value})}
-              />
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <span className="text-[10px] text-white/20 uppercase">From</span>
+                <input 
+                  type="date" 
+                  className="input-field w-full text-xs"
+                  value={dateRange.start}
+                  onChange={(e) => setDateRange({...dateRange, start: e.target.value})}
+                />
+              </div>
+              <div className="space-y-1">
+                <span className="text-[10px] text-white/20 uppercase">To</span>
+                <input 
+                  type="date" 
+                  className="input-field w-full text-xs"
+                  value={dateRange.end}
+                  onChange={(e) => setDateRange({...dateRange, end: e.target.value})}
+                />
+              </div>
             </div>
-            <div className="space-y-1">
-              <span className="text-[10px] text-white/20 uppercase">To</span>
-              <input 
-                type="date" 
-                className="input-field w-full text-sm"
-                value={dateRange.end}
-                onChange={(e) => setDateRange({...dateRange, end: e.target.value})}
-              />
-            </div>
+            
+            {reportType === 'p&l' && (
+              <div className="space-y-1">
+                <span className="text-[10px] text-white/20 uppercase">Category</span>
+                <select 
+                  className="input-field w-full text-xs"
+                  value={categoryFilter}
+                  onChange={(e) => setCategoryFilter(e.target.value)}
+                >
+                  {categories.map(cat => <option key={cat} value={cat}>{cat}</option>)}
+                </select>
+              </div>
+            )}
+
+            {reportType === 'yield' && (
+              <div className="space-y-1">
+                <span className="text-[10px] text-white/20 uppercase">Client</span>
+                <select 
+                  className="input-field w-full text-xs"
+                  value={clientFilter}
+                  onChange={(e) => setClientFilter(e.target.value)}
+                >
+                  {clients.map(client => <option key={client} value={client}>{client}</option>)}
+                </select>
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -263,7 +397,7 @@ export default function Reports() {
             className="space-y-6"
           >
             <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
-              {Object.entries(getInventoryReport()).map(([item, count]: any) => (
+              {Object.entries(inventoryReport).map(([item, count]: any) => (
                 <div key={item} className="glass-card p-6 border-t-4 border-accent-yellow">
                   <p className="text-xs text-white/40 uppercase font-bold mb-2">{item.replace(/([A-Z])/g, ' $1')}</p>
                   <p className="text-3xl font-bold">{count.toLocaleString()} <span className="text-sm text-white/20 font-normal">Bags</span></p>
@@ -277,7 +411,7 @@ export default function Reports() {
                 Current Stock Levels
               </h4>
               <div className="space-y-4">
-                {Object.entries(getInventoryReport()).map(([item, count]: any) => (
+                {Object.entries(inventoryReport).map(([item, count]: any) => (
                   <div key={item} className="space-y-2">
                     <div className="flex justify-between text-sm">
                       <span className="text-white/60 capitalize">{item.replace(/([A-Z])/g, ' $1')}</span>
@@ -309,15 +443,69 @@ export default function Reports() {
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
               <div className="glass-card p-6 border-l-4 border-accent-green">
                 <p className="text-xs text-white/40 uppercase font-bold mb-2">Total Revenue</p>
-                <p className="text-3xl font-bold text-accent-green">₹{getPLStatement().totalRevenue.toLocaleString()}</p>
+                <p className="text-3xl font-bold text-accent-green">₹{plStatement.totalRevenue.toLocaleString()}</p>
               </div>
               <div className="glass-card p-6 border-l-4 border-accent-red">
                 <p className="text-xs text-white/40 uppercase font-bold mb-2">Total Expenses</p>
-                <p className="text-3xl font-bold text-accent-red">₹{getPLStatement().totalExpenses.toLocaleString()}</p>
+                <p className="text-3xl font-bold text-accent-red">₹{plStatement.totalExpenses.toLocaleString()}</p>
               </div>
               <div className="glass-card p-6 border-l-4 border-accent-green bg-accent-green/5">
                 <p className="text-xs text-accent-green uppercase font-bold mb-2">Net Profit</p>
-                <p className="text-3xl font-bold text-accent-green">₹{getPLStatement().netProfit.toLocaleString()}</p>
+                <p className="text-3xl font-bold text-accent-green">₹{plStatement.netProfit.toLocaleString()}</p>
+              </div>
+            </div>
+
+            {/* Charts Section */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              <div className="glass-card p-6 h-[400px]">
+                <h4 className="font-bold mb-6 flex items-center gap-2">
+                  <BarChart3 size={18} className="text-accent-green" />
+                  Revenue vs Expenses
+                </h4>
+                <ResponsiveContainer width="100%" height="80%">
+                  <BarChart data={plStatement.chartData}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#ffffff10" />
+                    <XAxis dataKey="name" stroke="#ffffff40" fontSize={12} />
+                    <YAxis stroke="#ffffff40" fontSize={12} />
+                    <Tooltip 
+                      contentStyle={{ backgroundColor: '#121212', border: '1px solid #ffffff10', borderRadius: '12px' }}
+                      itemStyle={{ color: '#fff' }}
+                    />
+                    <Bar dataKey="value" radius={[4, 4, 0, 0]}>
+                      {plStatement.chartData.map((entry, index) => (
+                        <Cell key={`cell-${index}`} fill={entry.color} />
+                      ))}
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+
+              <div className="glass-card p-6 h-[400px]">
+                <h4 className="font-bold mb-6 flex items-center gap-2">
+                  <PieChartIcon size={18} className="text-accent-green" />
+                  Category Distribution
+                </h4>
+                <ResponsiveContainer width="100%" height="80%">
+                  <PieChart>
+                    <Pie
+                      data={plStatement.expensePieData.length > 0 ? plStatement.expensePieData : [{ name: 'No Data', value: 1 }]}
+                      cx="50%"
+                      cy="50%"
+                      innerRadius={60}
+                      outerRadius={80}
+                      paddingAngle={5}
+                      dataKey="value"
+                    >
+                      {plStatement.expensePieData.map((entry, index) => (
+                        <Cell key={`cell-${index}`} fill={`hsl(${index * 45}, 70%, 50%)`} />
+                      ))}
+                    </Pie>
+                    <Tooltip 
+                      contentStyle={{ backgroundColor: '#121212', border: '1px solid #ffffff10', borderRadius: '12px' }}
+                    />
+                    <Legend />
+                  </PieChart>
+                </ResponsiveContainer>
               </div>
             </div>
 
@@ -325,13 +513,13 @@ export default function Reports() {
               <div className="glass-card p-6">
                 <h4 className="font-bold mb-6 text-accent-green">Revenue Breakdown</h4>
                 <div className="space-y-4">
-                  {Object.entries(getPLStatement().revenueByCategory).map(([cat, amt]: any) => (
+                  {Object.entries(plStatement.revenueByCategory).map(([cat, amt]: any) => (
                     <div key={cat} className="flex justify-between items-center p-3 bg-white/5 rounded-xl">
                       <span className="text-sm text-white/60">{cat}</span>
                       <span className="font-bold text-accent-green">₹{amt.toLocaleString()}</span>
                     </div>
                   ))}
-                  {Object.keys(getPLStatement().revenueByCategory).length === 0 && (
+                  {Object.keys(plStatement.revenueByCategory).length === 0 && (
                     <p className="text-center py-8 text-white/20 italic text-sm">No revenue recorded in this period</p>
                   )}
                 </div>
@@ -339,13 +527,13 @@ export default function Reports() {
               <div className="glass-card p-6">
                 <h4 className="font-bold mb-6 text-accent-red">Expense Breakdown</h4>
                 <div className="space-y-4">
-                  {Object.entries(getPLStatement().expensesByCategory).map(([cat, amt]: any) => (
+                  {Object.entries(plStatement.expensesByCategory).map(([cat, amt]: any) => (
                     <div key={cat} className="flex justify-between items-center p-3 bg-white/5 rounded-xl">
                       <span className="text-sm text-white/60">{cat}</span>
                       <span className="font-bold text-accent-red">₹{amt.toLocaleString()}</span>
                     </div>
                   ))}
-                  {Object.keys(getPLStatement().expensesByCategory).length === 0 && (
+                  {Object.keys(plStatement.expensesByCategory).length === 0 && (
                     <p className="text-center py-8 text-white/20 italic text-sm">No expenses recorded in this period</p>
                   )}
                 </div>
@@ -364,8 +552,8 @@ export default function Reports() {
           >
             <div className="glass-card p-8 text-center bg-accent-green/5 border border-accent-green/20">
               <p className="text-sm text-accent-green mb-2 uppercase tracking-wider font-bold">Average Production Yield</p>
-              <p className="text-5xl font-bold text-accent-green">{getYieldReport().avgYield.toFixed(2)}%</p>
-              <p className="text-xs text-white/20 mt-4">Based on {getYieldReport().yieldData.length} processing batches</p>
+              <p className="text-5xl font-bold text-accent-green">{yieldReport.avgYield.toFixed(2)}%</p>
+              <p className="text-xs text-white/20 mt-4">Based on {yieldReport.yieldData.length} processing batches</p>
             </div>
 
             <div className="glass-card overflow-hidden">
@@ -387,7 +575,7 @@ export default function Reports() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-white/5">
-                    {getYieldReport().yieldData.map((batch) => (
+                    {yieldReport.yieldData.map((batch) => (
                       <tr key={batch.id} className="hover:bg-white/5 transition-colors">
                         <td className="px-6 py-4 text-sm">{batch.date}</td>
                         <td className="px-6 py-4 text-sm font-medium">{batch.client}</td>
@@ -396,7 +584,7 @@ export default function Reports() {
                         <td className="px-6 py-4 text-sm text-right font-bold text-accent-green">{batch.yield.toFixed(2)}%</td>
                       </tr>
                     ))}
-                    {getYieldReport().yieldData.length === 0 && (
+                    {yieldReport.yieldData.length === 0 && (
                       <tr>
                         <td colSpan={5} className="px-6 py-12 text-center text-white/20 italic">
                           No production data available for the selected period
@@ -413,4 +601,5 @@ export default function Reports() {
     </div>
   );
 }
+
 
