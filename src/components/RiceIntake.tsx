@@ -28,8 +28,8 @@ export default function RiceIntake() {
     return () => unsub();
   }, []);
 
-  const totalWeight = formData.bags * formData.weightPerBag;
-  const totalAmount = formData.bags * formData.pricePerBag;
+  const totalWeight = Number((formData.bags * formData.weightPerBag).toFixed(2));
+  const totalAmount = Number((formData.bags * formData.pricePerBag).toFixed(2));
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -209,7 +209,7 @@ export default function RiceIntake() {
                     type="number" 
                     min="1"
                     className="input-field w-full pl-12" 
-                    value={formData.bags}
+                    value={formData.bags || ''}
                     onChange={(e) => setFormData({ ...formData, bags: parseInt(e.target.value) || 0 })}
                   />
                 </div>
@@ -220,10 +220,11 @@ export default function RiceIntake() {
                 <input 
                   required 
                   type="number" 
-                  min="1"
+                  step="0.01"
+                  min="0.1"
                   className="input-field w-full" 
-                  value={formData.weightPerBag}
-                  onChange={(e) => setFormData({ ...formData, weightPerBag: parseInt(e.target.value) || 0 })}
+                  value={formData.weightPerBag || ''}
+                  onChange={(e) => setFormData({ ...formData, weightPerBag: parseFloat(e.target.value) || 0 })}
                 />
               </div>
 
@@ -232,10 +233,11 @@ export default function RiceIntake() {
                 <input 
                   required 
                   type="number" 
-                  min="1"
+                  step="0.01"
+                  min="0.1"
                   className="input-field w-full" 
-                  value={formData.pricePerBag}
-                  onChange={(e) => setFormData({ ...formData, pricePerBag: parseInt(e.target.value) || 0 })}
+                  value={formData.pricePerBag || ''}
+                  onChange={(e) => setFormData({ ...formData, pricePerBag: parseFloat(e.target.value) || 0 })}
                 />
               </div>
 
@@ -260,14 +262,14 @@ export default function RiceIntake() {
                 />
               </div>
 
-              <div className="sm:col-span-2 p-4 bg-white/5 rounded-xl grid grid-cols-2 gap-4">
-                <div>
-                  <p className="text-xs text-white/40 uppercase">Total Weight</p>
-                  <p className="text-xl font-bold">{totalWeight} kg</p>
+              <div className="sm:col-span-2 p-5 bg-accent-green/5 border border-accent-green/20 rounded-2xl grid grid-cols-2 gap-6 shadow-inner">
+                <div className="space-y-1">
+                  <p className="text-[10px] text-accent-green uppercase font-bold tracking-wider">Calculated Total Weight</p>
+                  <p className="text-2xl font-bold text-white">{totalWeight.toLocaleString()} <span className="text-sm font-normal text-white/40">kg</span></p>
                 </div>
-                <div>
-                  <p className="text-xs text-white/40 uppercase">Total Amount</p>
-                  <p className="text-xl font-bold text-accent-green">₹{totalAmount.toLocaleString()}</p>
+                <div className="space-y-1">
+                  <p className="text-[10px] text-accent-green uppercase font-bold tracking-wider">Calculated Total Amount</p>
+                  <p className="text-2xl font-bold text-accent-green">₹{totalAmount.toLocaleString()}</p>
                 </div>
               </div>
 

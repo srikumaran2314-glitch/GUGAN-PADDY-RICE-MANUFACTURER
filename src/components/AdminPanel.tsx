@@ -50,9 +50,21 @@ export default function AdminPanel() {
     logActivity(`updated user role to ${newRole} for ${userId}`);
   };
 
+  const handleApproveUser = async (userId: string) => {
+    await updateDoc(doc(db, 'users', userId), { approved: true });
+    logActivity(`approved user ${userId}`);
+  };
+
   const handleToggleStatus = async (userId: string, currentStatus: boolean) => {
     await updateDoc(doc(db, 'users', userId), { disabled: !currentStatus });
     logActivity(`${currentStatus ? 'disabled' : 'enabled'} user ${userId}`);
+  };
+
+  const handleDeleteUser = async (userId: string) => {
+    if (window.confirm('Are you sure you want to permanently remove this user? This action cannot be undone.')) {
+      await deleteDoc(doc(db, 'users', userId));
+      logActivity(`deleted user ${userId}`);
+    }
   };
 
   const handleResetPin = async (userId: string) => {
@@ -67,6 +79,7 @@ export default function AdminPanel() {
     try {
       await addDoc(collection(db, 'users'), {
         ...newUser,
+        approved: true,
         disabled: false,
         createdAt: serverTimestamp()
       });
@@ -130,16 +143,27 @@ export default function AdminPanel() {
                   {filteredUsers.map((u) => (
                     <tr key={u.id} className="group hover:bg-white/5 transition-colors">
                       <td className="px-4 py-4">
-                        <div>
-                          <p className="font-medium">{u.displayName}</p>
-                          <p className="text-xs text-white/40">{u.email}</p>
+                        <div className="flex items-center gap-3">
+                          <div className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold ${
+                            u.approved ? 'bg-accent-green/20 text-accent-green' : 'bg-accent-yellow/20 text-accent-yellow'
+                          }`}>
+                            {u.displayName?.charAt(0) || '?'}
+                          </div>
+                          <div>
+                            <p className="font-medium flex items-center gap-2">
+                              {u.displayName}
+                              {u.email === 'srikumaran2314@gmail.com' && <Shield size={12} className="text-accent-green" />}
+                            </p>
+                            <p className="text-xs text-white/40">{u.email}</p>
+                          </div>
                         </div>
                       </td>
                       <td className="px-4 py-4">
                         <select 
                           value={u.role}
                           onChange={(e) => handleUpdateRole(u.id, e.target.value)}
-                          className="bg-bg border border-white/10 rounded-lg text-xs p-1 focus:outline-none focus:border-accent-green"
+                          disabled={u.email === 'srikumaran2314@gmail.com'}
+                          className="bg-bg border border-white/10 rounded-lg text-xs p-1 focus:outline-none focus:border-accent-green disabled:opacity-50"
                         >
                           <option value="admin">Admin</option>
                           <option value="editor">Editor</option>
@@ -147,13 +171,29 @@ export default function AdminPanel() {
                         </select>
                       </td>
                       <td className="px-4 py-4">
-                        <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold uppercase ${
-                          u.disabled ? 'bg-accent-red/20 text-accent-red' : 'bg-accent-green/20 text-accent-green'
-                        }`}>
-                          {u.disabled ? 'Disabled' : 'Active'}
-                        </span>
+                        <div className="flex flex-col gap-1">
+                          <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold uppercase w-fit ${
+                            u.disabled ? 'bg-accent-red/20 text-accent-red' : 'bg-accent-green/20 text-accent-green'
+                          }`}>
+                            {u.disabled ? 'Disabled' : 'Active'}
+                          </span>
+                          {!u.approved && (
+                            <span className="text-[10px] px-2 py-0.5 rounded-full font-bold uppercase bg-accent-yellow/20 text-accent-yellow w-fit">
+                              Pending Approval
+                            </span>
+                          )}
+                        </div>
                       </td>
                       <td className="px-4 py-4 text-right space-x-2">
+                        {!u.approved && (
+                          <button 
+                            onClick={() => handleApproveUser(u.id)}
+                            className="p-2 hover:bg-accent-green/10 rounded-lg text-accent-green transition-colors"
+                            title="Approve User"
+                          >
+                            <CheckCircle2 size={16} />
+                          </button>
+                        )}
                         <button 
                           onClick={() => handleResetPin(u.id)}
                           className="p-2 hover:bg-white/10 rounded-lg text-white/40 hover:text-white transition-colors"
@@ -163,13 +203,23 @@ export default function AdminPanel() {
                         </button>
                         <button 
                           onClick={() => handleToggleStatus(u.id, u.disabled)}
-                          className={`p-2 rounded-lg transition-colors ${
+                          disabled={u.email === 'srikumaran2314@gmail.com'}
+                          className={`p-2 rounded-lg transition-colors disabled:opacity-50 ${
                             u.disabled ? 'text-accent-green hover:bg-accent-green/10' : 'text-accent-red hover:bg-accent-red/10'
                           }`}
                           title={u.disabled ? 'Enable User' : 'Disable User'}
                         >
                           <Power size={16} />
                         </button>
+                        {currentUser?.email === 'srikumaran2314@gmail.com' && u.email !== 'srikumaran2314@gmail.com' && (
+                          <button 
+                            onClick={() => handleDeleteUser(u.id)}
+                            className="p-2 hover:bg-accent-red/10 rounded-lg text-accent-red transition-colors"
+                            title="Delete User"
+                          >
+                            <Trash2 size={16} />
+                          </button>
+                        )}
                       </td>
                     </tr>
                   ))}

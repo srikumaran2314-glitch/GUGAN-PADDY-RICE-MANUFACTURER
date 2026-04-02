@@ -27,11 +27,20 @@ export default function MachineLabourTracking() {
   });
   const [showMachineForm, setShowMachineForm] = useState(false);
   const [showLabourForm, setShowLabourForm] = useState(false);
+  const [showMaintenanceForm, setShowMaintenanceForm] = useState(false);
+  const [selectedMachine, setSelectedMachine] = useState<any>(null);
+  const [maintenanceLogs, setMaintenanceLogs] = useState<any[]>([]);
   const [machineData, setMachineData] = useState({
     name: '',
     type: 'Processing',
     status: 'Operational',
     lastMaintenance: new Date().toISOString().split('T')[0]
+  });
+  const [maintenanceData, setMaintenanceData] = useState({
+    date: new Date().toISOString().split('T')[0],
+    serviceType: '',
+    partsUsed: '',
+    cost: 0
   });
   const [labourData, setLabourData] = useState({
     date: new Date().toISOString().split('T')[0],
@@ -56,6 +65,21 @@ export default function MachineLabourTracking() {
       unsubLabour();
     };
   }, []);
+
+  useEffect(() => {
+    if (selectedMachine) {
+      const q = query(
+        collection(db, 'machines', selectedMachine.id, 'machine_maintenance'),
+        orderBy('date', 'desc')
+      );
+      const unsub = onSnapshot(q, (snapshot) => {
+        setMaintenanceLogs(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
+      });
+      return () => unsub();
+    } else {
+      setMaintenanceLogs([]);
+    }
+  }, [selectedMachine]);
 
   const handleMachineSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -85,6 +109,37 @@ export default function MachineLabourTracking() {
       setShowLabourForm(false);
       setLabourData({ date: new Date().toISOString().split('T')[0], shift: 'Day', count: 0, costPerHead: 0, description: '' });
       logActivity(`logged labour for ${labourData.date}: ${labourData.count} workers`);
+    } catch (error) {
+      console.error(error);
+    }
+  };
+
+  const handleMaintenanceSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedMachine) return;
+
+    try {
+      const maintenanceRef = collection(db, 'machines', selectedMachine.id, 'machine_maintenance');
+      await addDoc(maintenanceRef, {
+        ...maintenanceData,
+        createdAt: serverTimestamp(),
+        createdBy: user?.uid
+      });
+
+      // Update machine's last maintenance date and status if needed
+      await updateDoc(doc(db, 'machines', selectedMachine.id), {
+        lastMaintenance: maintenanceData.date,
+        status: 'Operational' // Assume operational after service
+      });
+
+      setShowMaintenanceForm(false);
+      setMaintenanceData({
+        date: new Date().toISOString().split('T')[0],
+        serviceType: '',
+        partsUsed: '',
+        cost: 0
+      });
+      logActivity(`logged maintenance for ${selectedMachine.name}: ${maintenanceData.serviceType}`);
     } catch (error) {
       console.error(error);
     }
@@ -142,7 +197,16 @@ export default function MachineLabourTracking() {
                   <p className="text-xs text-white/40 mb-4">{machine.type}</p>
                   <div className="flex items-center justify-between text-[10px] text-white/20 pt-4 border-t border-white/5">
                     <span>Last Maintenance: {machine.lastMaintenance}</span>
-                    <button className="hover:text-white transition-colors">Log Service</button>
+                    <button 
+                      onClick={() => {
+                        setSelectedMachine(machine);
+                        setShowMaintenanceForm(true);
+                      }}
+                      className="hover:text-accent-green transition-colors flex items-center gap-1"
+                    >
+                      <Wrench size={10} />
+                      Log Service
+                    </button>
                   </div>
                 </div>
               ))}
@@ -292,6 +356,120 @@ export default function MachineLabourTracking() {
                 </div>
                 <button type="submit" className="btn-primary w-full py-3 mt-4">Register Machine</button>
               </form>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* Machine Maintenance Form Modal */}
+      <AnimatePresence>
+        {showMaintenanceForm && selectedMachine && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+            <motion.div 
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              className="glass-card p-8 max-w-2xl w-full grid grid-cols-1 md:grid-cols-2 gap-8"
+            >
+              <div className="space-y-6">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-xl font-bold">Log Maintenance</h3>
+                  <button 
+                    onClick={() => {
+                      setShowMaintenanceForm(false);
+                      setSelectedMachine(null);
+                    }} 
+                    className="md:hidden text-white/40 hover:text-white"
+                  >
+                    <XCircle size={24} />
+                  </button>
+                </div>
+                <p className="text-sm text-white/40">Recording service for: <span className="text-white font-bold">{selectedMachine.name}</span></p>
+                
+                <form onSubmit={handleMaintenanceSubmit} className="space-y-4">
+                  <div className="grid grid-cols-2 gap-4">
+                    <div>
+                      <label className="text-xs text-white/40 uppercase font-bold mb-1 block">Date</label>
+                      <input 
+                        type="date" 
+                        required
+                        className="input-field w-full"
+                        value={maintenanceData.date}
+                        onChange={(e) => setMaintenanceData({...maintenanceData, date: e.target.value})}
+                      />
+                    </div>
+                    <div>
+                      <label className="text-xs text-white/40 uppercase font-bold mb-1 block">Cost (₹)</label>
+                      <input 
+                        type="number" 
+                        required
+                        className="input-field w-full"
+                        value={maintenanceData.cost}
+                        onChange={(e) => setMaintenanceData({...maintenanceData, cost: Number(e.target.value)})}
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="text-xs text-white/40 uppercase font-bold mb-1 block">Service Type</label>
+                    <input 
+                      type="text" 
+                      required
+                      placeholder="e.g., Oil Change, Belt Replacement"
+                      className="input-field w-full"
+                      value={maintenanceData.serviceType}
+                      onChange={(e) => setMaintenanceData({...maintenanceData, serviceType: e.target.value})}
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs text-white/40 uppercase font-bold mb-1 block">Parts Used</label>
+                    <textarea 
+                      className="input-field w-full h-24 resize-none"
+                      value={maintenanceData.partsUsed}
+                      onChange={(e) => setMaintenanceData({...maintenanceData, partsUsed: e.target.value})}
+                      placeholder="List parts replaced..."
+                    />
+                  </div>
+                  <button type="submit" className="btn-primary w-full py-3 mt-4">Save Maintenance Log</button>
+                </form>
+              </div>
+
+              <div className="border-l border-white/5 pl-8 hidden md:flex flex-col">
+                <div className="flex items-center justify-between mb-6">
+                  <h4 className="font-bold flex items-center gap-2">
+                    <History size={18} className="text-accent-green" />
+                    Service History
+                  </h4>
+                  <button 
+                    onClick={() => {
+                      setShowMaintenanceForm(false);
+                      setSelectedMachine(null);
+                    }} 
+                    className="text-white/40 hover:text-white"
+                  >
+                    <XCircle size={24} />
+                  </button>
+                </div>
+                <div className="flex-1 overflow-y-auto space-y-4 pr-2 custom-scrollbar">
+                  {maintenanceLogs.length > 0 ? (
+                    maintenanceLogs.map((log) => (
+                      <div key={log.id} className="text-xs border-l-2 border-accent-green/30 pl-3 py-1">
+                        <div className="flex justify-between items-start">
+                          <p className="font-bold text-white/90">{log.serviceType}</p>
+                          <span className="text-accent-green font-bold">₹{log.cost?.toLocaleString()}</span>
+                        </div>
+                        <p className="text-[10px] text-white/40 mt-1">{log.date}</p>
+                        {log.partsUsed && (
+                          <p className="text-[10px] text-white/20 mt-1 italic">Parts: {log.partsUsed}</p>
+                        )}
+                      </div>
+                    ))
+                  ) : (
+                    <div className="text-center py-12 text-white/20 text-xs italic">
+                      No maintenance history found
+                    </div>
+                  )}
+                </div>
+              </div>
             </motion.div>
           </div>
         )}

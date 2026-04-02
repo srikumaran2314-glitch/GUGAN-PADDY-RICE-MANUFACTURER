@@ -8,6 +8,7 @@ interface UserProfile {
   displayName: string;
   photoURL?: string;
   role: 'admin' | 'editor' | 'viewer';
+  approved: boolean;
   pin?: string;
   disabled?: boolean;
 }
@@ -68,12 +69,17 @@ export const useStore = create<AppState>((set, get) => ({
       if (!userDoc.exists()) {
         // Default role assignment based on email
         let role: 'admin' | 'editor' | 'viewer' = 'viewer';
+        let approved = false;
+
         if (email === ADMIN_EMAIL) {
           role = 'admin';
+          approved = true;
         } else if (EDITOR_EMAILS.includes(email)) {
           role = 'editor';
+          approved = true; // Pre-existing editors are approved
         } else if (VIEWER_EMAILS.includes(email)) {
           role = 'viewer';
+          approved = true; // Pre-existing viewers are approved
         }
 
         profile = {
@@ -82,6 +88,7 @@ export const useStore = create<AppState>((set, get) => ({
           displayName,
           photoURL,
           role,
+          approved,
           disabled: false
         };
 
@@ -95,11 +102,22 @@ export const useStore = create<AppState>((set, get) => ({
           set({ user: null, loading: false });
           return;
         }
+
+        // Ensure Super Admin and pre-authorized users are approved even if they existed before the approval system
+        let isApproved = data.approved;
+        if (!isApproved) {
+          if (email === ADMIN_EMAIL || EDITOR_EMAILS.includes(email) || VIEWER_EMAILS.includes(email)) {
+            isApproved = true;
+            await setDoc(userDocRef, { approved: true }, { merge: true });
+          }
+        }
+
         profile = {
           ...data,
           uid,
           email,
           displayName,
+          approved: isApproved,
           photoURL: photoURL || data.photoURL
         };
         
@@ -117,7 +135,7 @@ export const useStore = create<AppState>((set, get) => ({
   },
   logActivity: async (action) => {
     const { user } = get();
-    if (!user) return;
+    if (!user || !user.approved) return;
     try {
       await addDoc(collection(db, 'activity_logs'), {
         userId: user.uid,
@@ -143,5 +161,6 @@ export const useStore = create<AppState>((set, get) => ({
 }));
 
 export const isAuthorizedEmail = (email: string) => {
-  return email === ADMIN_EMAIL || EDITOR_EMAILS.includes(email) || VIEWER_EMAILS.includes(email);
+  // Allow all emails to at least try to log in, so they can be approved by admin
+  return true;
 };

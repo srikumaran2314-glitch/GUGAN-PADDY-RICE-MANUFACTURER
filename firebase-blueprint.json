@@ -8,10 +8,11 @@
         "uid": { "type": "string" },
         "email": { "type": "string", "format": "email" },
         "displayName": { "type": "string" },
-        "role": { "type": "string", "enum": ["editor", "viewer"] },
+        "role": { "type": "string", "enum": ["admin", "editor", "viewer"] },
+        "approved": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["uid", "email", "role"]
+      "required": ["uid", "email", "role", "approved"]
     },
     "RiceEntry": {
       "title": "Rice Intake Entry",
@@ -192,6 +193,20 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["title", "message", "type", "read", "createdAt"]
+    },
+    "MachineMaintenance": {
+      "title": "Machine Maintenance",
+      "description": "Maintenance log for a specific machine.",
+      "type": "object",
+      "properties": {
+        "date": { "type": "string", "format": "date" },
+        "serviceType": { "type": "string" },
+        "partsUsed": { "type": "string" },
+        "cost": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string" }
+      },
+      "required": ["date", "serviceType", "cost", "createdAt"]
     }
   },
   "firestore": {
@@ -204,6 +219,7 @@
     "/customers/{customerId}": { "schema": "Customer", "description": "Customer records." },
     "/investments_expenses/{entryId}": { "schema": "FinancialEntry", "description": "Investment, expense, and revenue records." },
     "/machines/{machineId}": { "schema": "Machine", "description": "Machine tracking." },
+    "/machines/{machineId}/machine_maintenance/{maintenanceId}": { "schema": "MachineMaintenance", "description": "Maintenance logs for a machine." },
     "/labour_logs/{logId}": { "schema": "LabourLog", "description": "Labour logs." },
     "/chat_messages/{messageId}": { "schema": "ChatMessage", "description": "Chat messages." },
     "/activity_logs/{logId}": { "schema": "ActivityLog", "description": "System activity logs." },

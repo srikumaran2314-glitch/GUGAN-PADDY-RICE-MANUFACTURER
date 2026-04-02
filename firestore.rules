@@ -56,19 +56,28 @@ service cloud.firestore {
     }
 
     function isAdmin() {
-      return isAuthenticated() &&
-        (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin' ||
-          (request.auth.token.email == "srikumaran2314@gmail.com" && request.auth.token.email_verified == true));
+      return isAuthenticated() && isApproved() &&
+        (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin' || isSuperAdmin());
+    }
+
+    function isSuperAdmin() {
+      return isAuthenticated() && 
+        (request.auth.token.email == "srikumaran2314@gmail.com" && request.auth.token.email_verified == true);
+    }
+
+    function isApproved() {
+      return isAuthenticated() && 
+        (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.approved == true || isSuperAdmin());
     }
 
     function isEditor() {
       let role = get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
-      return isAuthenticated() && (role == 'admin' || role == 'editor');
+      return isAuthenticated() && isApproved() && (role == 'admin' || role == 'editor');
     }
 
     function isViewer() {
       let role = get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
-      return isAuthenticated() && (role == 'admin' || role == 'editor' || role == 'viewer');
+      return isAuthenticated() && isApproved() && (role == 'admin' || role == 'editor' || role == 'viewer');
     }
 
     function isNotDisabled() {
@@ -104,7 +113,8 @@ service cloud.firestore {
     function isValidUser(data) {
       return data.uid is string &&
              isValidEmail(data.email) &&
-             data.role in ['admin', 'editor', 'viewer'];
+             data.role in ['admin', 'editor', 'viewer'] &&
+             data.approved is bool;
     }
 
     function isValidRiceEntry(data) {
@@ -118,10 +128,10 @@ service cloud.firestore {
     // ===============================================================
 
     match /users/{uid} {
-      allow read: if isAuthenticated() && (request.auth.uid == uid || isAdmin());
-      allow create: if isAuthenticated() && request.auth.uid == uid && isValidUser(request.resource.data);
-      allow update: if isAdmin() || (request.auth.uid == uid && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'photoURL', 'pin']));
-      allow delete: if isAdmin();
+      allow read: if isAuthenticated() && (request.auth.uid == uid || isSuperAdmin());
+      allow create: if isAuthenticated() && request.auth.uid == uid && isValidUser(request.resource.data) && (request.resource.data.approved == false || isSuperAdmin());
+      allow update: if isSuperAdmin() || (request.auth.uid == uid && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'photoURL', 'pin']) && isApproved());
+      allow delete: if isSuperAdmin();
     }
 
     match /rice_entries/{entryId} {
@@ -162,6 +172,11 @@ service cloud.firestore {
     match /machines/{machineId} {
       allow read: if isViewer() && isNotDisabled();
       allow write: if isEditor() && isNotDisabled();
+
+      match /machine_maintenance/{maintenanceId} {
+        allow read: if isViewer() && isNotDisabled();
+        allow write: if isEditor() && isNotDisabled();
+      }
     }
 
     match /labour_logs/{logId} {
@@ -177,7 +192,7 @@ service cloud.firestore {
 
     match /activity_logs/{logId} {
       allow read: if isAdmin() && isNotDisabled();
-      allow create: if isAuthenticated() && isNotDisabled();
+      allow create: if isApproved() && isNotDisabled();
     }
 
     match /notifications/{notifId} {

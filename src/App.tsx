@@ -284,6 +284,47 @@ export default function App() {
     );
   }
 
+  // Approval Protection
+  if (!user.approved) {
+    return (
+      <div className="h-screen w-screen flex items-center justify-center bg-bg p-4 relative overflow-hidden">
+        <div className="absolute top-0 left-0 w-full h-full overflow-hidden pointer-events-none opacity-20">
+          <div className="absolute top-[-10%] left-[-10%] w-[40%] h-[40%] bg-accent-yellow/20 rounded-full blur-[120px]" />
+        </div>
+        
+        <motion.div 
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="glass-card p-12 max-w-md w-full text-center space-y-8 relative z-10"
+        >
+          <div className="w-20 h-20 bg-accent-yellow/20 rounded-full flex items-center justify-center mx-auto mb-6">
+            <AlertCircle size={40} className="text-accent-yellow animate-pulse" />
+          </div>
+          <h2 className="text-3xl font-bold">Access Pending</h2>
+          <div className="space-y-4">
+            <p className="text-white/60 leading-relaxed">
+              Your account has been registered successfully. However, for security reasons, an administrator must manually approve your access.
+            </p>
+            <div className="p-4 bg-white/5 rounded-xl border border-white/10 text-left">
+              <p className="text-xs text-white/40 uppercase font-bold mb-1">Registered Email</p>
+              <p className="text-sm font-medium">{user.email}</p>
+            </div>
+          </div>
+          <div className="pt-4 space-y-4">
+            <p className="text-xs text-white/20">Please contact the system administrator to expedite your approval.</p>
+            <button 
+              onClick={handleLogout} 
+              className="w-full py-4 rounded-xl border border-white/10 hover:bg-white/5 transition-all text-white/60 hover:text-white flex items-center justify-center gap-2"
+            >
+              <LogOut size={18} />
+              <span>Sign Out</span>
+            </button>
+          </div>
+        </motion.div>
+      </div>
+    );
+  }
+
   const navItems = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { id: 'rice-intake', label: 'Rice Intake', icon: PackageSearch },
@@ -297,7 +338,9 @@ export default function App() {
     { id: 'chat', label: 'Chat', icon: MessageSquare },
   ];
 
-  if (user.role === 'admin') {
+  if (user.email === 'srikumaran2314@gmail.com') {
+    navItems.push({ id: 'admin', label: 'Super Admin', icon: Shield });
+  } else if (user.role === 'admin') {
     navItems.push({ id: 'admin', label: 'System Config', icon: Settings2 });
   }
 

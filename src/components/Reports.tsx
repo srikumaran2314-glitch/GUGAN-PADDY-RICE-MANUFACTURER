@@ -49,6 +49,7 @@ export default function Reports() {
   const [processingOutputs, setProcessingOutputs] = useState<any[]>([]);
   const [unloadingLogs, setUnloadingLogs] = useState<any[]>([]);
   const [dispatchLogs, setDispatchLogs] = useState<any[]>([]);
+  const [labourLogs, setLabourLogs] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -71,6 +72,10 @@ export default function Reports() {
 
     const unsubDispatch = onSnapshot(collection(db, 'dispatch_logs'), (snapshot) => {
       setDispatchLogs(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
+    });
+
+    const unsubLabour = onSnapshot(collection(db, 'labour_logs'), (snapshot) => {
+      setLabourLogs(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
       setLoading(false);
     });
 
@@ -80,6 +85,7 @@ export default function Reports() {
       unsubProcessing();
       unsubUnloading();
       unsubDispatch();
+      unsubLabour();
     };
   }, []);
 
@@ -188,6 +194,26 @@ export default function Reports() {
     return { yieldData, avgYield };
   }, [riceEntries, processingOutputs, dateRange, clientFilter]);
 
+  const payrollReport = useMemo(() => {
+    const filteredLabour = filterByDate(labourLogs, 'date');
+    
+    const monthlyData = filteredLabour.reduce((acc: any, curr: any) => {
+      const month = curr.date.substring(0, 7); // YYYY-MM
+      if (!acc[month]) {
+        acc[month] = { month, totalCost: 0, totalWorkers: 0, entries: 0 };
+      }
+      acc[month].totalCost += curr.totalCost || 0;
+      acc[month].totalWorkers += curr.count || 0;
+      acc[month].entries += 1;
+      return acc;
+    }, {});
+
+    const sortedMonths: any[] = Object.values(monthlyData).sort((a: any, b: any) => b.month.localeCompare(a.month));
+    const totalPayroll = sortedMonths.reduce((sum: number, m: any) => sum + m.totalCost, 0);
+
+    return { sortedMonths, totalPayroll };
+  }, [labourLogs, dateRange]);
+
   const exportToCSV = () => {
     let headers: string[] = [];
     let rows: any[][] = [];
@@ -195,19 +221,37 @@ export default function Reports() {
 
     if (reportType === 'inventory') {
       headers = ['Item', 'Current Stock (Bags)'];
-      rows = Object.entries(inventoryReport).map(([item, count]) => [item, count]);
+      rows = Object.entries(inventoryReport).map(([item, count]) => [
+        item.replace(/([A-Z])/g, ' $1').trim(), 
+        count
+      ]);
     } else if (reportType === 'p&l') {
       headers = ['Category', 'Type', 'Amount'];
       rows = [
         ...Object.entries(plStatement.revenueByCategory).map(([cat, amt]) => [cat, 'Revenue', amt]),
-        ...Object.entries(plStatement.expensesByCategory).map(([cat, amt]) => [cat, 'Expense', amt])
+        ...Object.entries(plStatement.expensesByCategory).map(([cat, amt]) => [cat, 'Expense', amt]),
+        ['', 'TOTAL REVENUE', plStatement.totalRevenue],
+        ['', 'TOTAL EXPENSES', plStatement.totalExpenses],
+        ['', 'NET PROFIT', plStatement.netProfit]
       ];
     } else if (reportType === 'yield') {
       headers = ['Date', 'Client', 'Input Weight (kg)', 'Output Weight (kg)', 'Yield %'];
-      rows = yieldReport.yieldData.map(d => [d.date, d.client, d.inputWeight, d.outputWeight, d.yield]);
+      rows = [
+        ...yieldReport.yieldData.map(d => [d.date, d.client, d.inputWeight, d.outputWeight, d.yield.toFixed(2)]),
+        ['', '', '', 'AVERAGE YIELD', yieldReport.avgYield.toFixed(2)]
+      ];
+    } else if (reportType === 'payroll') {
+      headers = ['Month', 'Total Workers', 'Entries', 'Total Cost (₹)'];
+      rows = [
+        ...payrollReport.sortedMonths.map(m => [m.month, m.totalWorkers, m.entries, m.totalCost]),
+        ['', '', 'TOTAL PAYROLL', payrollReport.totalPayroll]
+      ];
     }
 
-    const csvContent = [headers, ...rows].map(e => e.join(',')).join('\n');
+    const csvContent = [headers, ...rows]
+      .map(row => row.map(cell => `"${String(cell).replace(/"/g, '""')}"`).join(','))
+      .join('\n');
+      
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const link = document.createElement('a');
     link.href = URL.createObjectURL(blob);
@@ -255,6 +299,15 @@ export default function Reports() {
         body: y.yieldData.map(d => [d.date, d.client, d.inputWeight, d.outputWeight, `${d.yield.toFixed(2)}%`]),
         theme: 'grid'
       });
+    } else if (reportType === 'payroll') {
+      const p = payrollReport;
+      doc.text(`Total Payroll Cost: Rs. ${p.totalPayroll.toLocaleString()}`, 14, 45);
+      (doc as any).autoTable({
+        startY: 55,
+        head: [['Month', 'Total Workers', 'Logs', 'Total Cost']],
+        body: p.sortedMonths.map(m => [m.month, m.totalWorkers, m.entries, `Rs. ${m.totalCost.toLocaleString()}`]),
+        theme: 'grid'
+      });
     }
 
     doc.save(`report_${reportType}_${new Date().toISOString().split('T')[0]}.pdf`);
@@ -290,17 +343,19 @@ export default function Reports() {
         <div className="flex gap-3">
           <button 
             onClick={exportToCSV}
-            className="btn-secondary flex items-center gap-2"
+            className="btn-secondary flex items-center gap-2 px-4"
+            title="Export current data to CSV"
           >
             <Download size={18} />
-            CSV
+            <span>Export CSV</span>
           </button>
           <button 
             onClick={exportToPDF}
-            className="btn-primary flex items-center gap-2"
+            className="btn-primary flex items-center gap-2 px-4"
+            title="Export current report to PDF"
           >
             <FileDown size={18} />
-            PDF
+            <span>Export PDF</span>
           </button>
         </div>
       </div>
@@ -313,7 +368,8 @@ export default function Reports() {
             {[
               { id: 'inventory', label: 'Stock Inventory', icon: Boxes, color: 'text-accent-yellow' },
               { id: 'p&l', label: 'Profit & Loss', icon: PieChartIcon, color: 'text-accent-green' },
-              { id: 'yield', label: 'Production Yield', icon: Scale, color: 'text-accent-green' }
+              { id: 'yield', label: 'Production Yield', icon: Scale, color: 'text-accent-green' },
+              { id: 'payroll', label: 'Labour Payroll', icon: Users, color: 'text-accent-green' }
             ].map((report) => (
               <button
                 key={report.id}
@@ -588,6 +644,62 @@ export default function Reports() {
                       <tr>
                         <td colSpan={5} className="px-6 py-12 text-center text-white/20 italic">
                           No production data available for the selected period
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </motion.div>
+        )}
+
+        {reportType === 'payroll' && (
+          <motion.div 
+            key="payroll"
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -20 }}
+            className="space-y-6"
+          >
+            <div className="glass-card p-8 text-center bg-accent-green/5 border border-accent-green/20">
+              <p className="text-sm text-accent-green mb-2 uppercase tracking-wider font-bold">Total Payroll for Period</p>
+              <p className="text-5xl font-bold text-accent-green">₹{payrollReport.totalPayroll.toLocaleString()}</p>
+              <p className="text-xs text-white/20 mt-4">Calculated from {labourLogs.length} daily logs</p>
+            </div>
+
+            <div className="glass-card overflow-hidden">
+              <div className="p-6 border-b border-white/5">
+                <h4 className="font-bold flex items-center gap-2">
+                  <Users size={18} className="text-accent-green" />
+                  Monthly Labour Summary
+                </h4>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left">
+                  <thead className="text-xs text-white/40 uppercase tracking-wider border-b border-white/5">
+                    <tr>
+                      <th className="px-6 py-4">Month</th>
+                      <th className="px-6 py-4 text-right">Total Workers</th>
+                      <th className="px-6 py-4 text-right">Daily Logs</th>
+                      <th className="px-6 py-4 text-right">Total Cost (₹)</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-white/5">
+                    {payrollReport.sortedMonths.map((month: any) => (
+                      <tr key={month.month} className="hover:bg-white/5 transition-colors">
+                        <td className="px-6 py-4 text-sm font-medium">
+                          {new Date(month.month + '-01').toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}
+                        </td>
+                        <td className="px-6 py-4 text-sm text-right text-white/60">{month.totalWorkers.toLocaleString()}</td>
+                        <td className="px-6 py-4 text-sm text-right text-white/60">{month.entries}</td>
+                        <td className="px-6 py-4 text-sm text-right font-bold text-accent-green">₹{month.totalCost.toLocaleString()}</td>
+                      </tr>
+                    ))}
+                    {payrollReport.sortedMonths.length === 0 && (
+                      <tr>
+                        <td colSpan={4} className="px-6 py-12 text-center text-white/20 italic">
+                          No labour logs available for the selected period
                         </td>
                       </tr>
                     )}
