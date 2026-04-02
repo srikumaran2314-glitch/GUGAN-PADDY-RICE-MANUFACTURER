@@ -1,0 +1,416 @@
+import React, { useEffect, useState } from 'react';
+import { 
+  FileText, 
+  Download, 
+  Calendar, 
+  TrendingUp, 
+  Users, 
+  Package,
+  Search,
+  Filter,
+  ArrowUpRight,
+  ArrowDownRight,
+  BarChart3,
+  Scale,
+  Boxes,
+  PieChart
+} from 'lucide-react';
+import { collection, onSnapshot, query, orderBy, where, getDocs } from 'firebase/firestore';
+import { db } from '../firebase';
+import { motion, AnimatePresence } from 'motion/react';
+
+export default function Reports() {
+  const [reportType, setReportType] = useState('inventory'); // Default to inventory
+  const [dateRange, setDateRange] = useState({ 
+    start: new Date(new Date().setDate(new Date().getDate() - 30)).toISOString().split('T')[0], 
+    end: new Date().toISOString().split('T')[0] 
+  });
+  const [financialData, setFinancialData] = useState<any[]>([]);
+  const [riceEntries, setRiceEntries] = useState<any[]>([]);
+  const [processingOutputs, setProcessingOutputs] = useState<any[]>([]);
+  const [unloadingLogs, setUnloadingLogs] = useState<any[]>([]);
+  const [dispatchLogs, setDispatchLogs] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    setLoading(true);
+    const unsubFinancial = onSnapshot(collection(db, 'investments_expenses'), (snapshot) => {
+      setFinancialData(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
+    });
+
+    const unsubRice = onSnapshot(collection(db, 'rice_entries'), (snapshot) => {
+      setRiceEntries(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
+    });
+
+    const unsubProcessing = onSnapshot(collection(db, 'processing_outputs'), (snapshot) => {
+      setProcessingOutputs(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
+    });
+
+    const unsubUnloading = onSnapshot(collection(db, 'unloading_logs'), (snapshot) => {
+      setUnloadingLogs(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
+    });
+
+    const unsubDispatch = onSnapshot(collection(db, 'dispatch_logs'), (snapshot) => {
+      setDispatchLogs(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
+      setLoading(false);
+    });
+
+    return () => {
+      unsubFinancial();
+      unsubRice();
+      unsubProcessing();
+      unsubUnloading();
+      unsubDispatch();
+    };
+  }, []);
+
+  const filterByDate = (items: any[], dateField: string = 'date') => {
+    if (!dateRange.start || !dateRange.end) return items;
+    return items.filter(item => {
+      const itemDate = item[dateField];
+      return itemDate >= dateRange.start && itemDate <= dateRange.end;
+    });
+  };
+
+  // Report Calculations
+  const getInventoryReport = () => {
+    const stock: any = {
+      paddy: 0,
+      whiteRice: 0,
+      halfBroken: 0,
+      mixedRice: 0
+    };
+
+    riceEntries.forEach(entry => {
+      stock.paddy += entry.bags;
+    });
+
+    unloading_logs: unloadingLogs.forEach(log => {
+      stock.paddy -= log.bagsUnloaded;
+    });
+
+    processingOutputs.forEach(output => {
+      stock.whiteRice += output.whiteRiceBags || 0;
+      stock.halfBroken += output.halfBrokenBags || 0;
+      stock.mixedRice += output.mixedRiceBags || 0;
+    });
+
+    dispatchLogs.forEach(log => {
+      // Assuming dispatch logs specify what was delivered, but for simplicity:
+      stock.whiteRice -= log.bagsDelivered;
+    });
+
+    return stock;
+  };
+
+  const getPLStatement = () => {
+    const filteredFinancial = filterByDate(financialData);
+    const revenue = filteredFinancial.filter(f => f.type === 'Revenue');
+    const expenses = filteredFinancial.filter(f => f.type === 'Expense');
+
+    const revenueByCategory = revenue.reduce((acc: any, curr: any) => {
+      acc[curr.category] = (acc[curr.category] || 0) + curr.amount;
+      return acc;
+    }, {});
+
+    const expensesByCategory = expenses.reduce((acc: any, curr: any) => {
+      acc[curr.category] = (acc[curr.category] || 0) + curr.amount;
+      return acc;
+    }, {});
+
+    const totalRevenue = revenue.reduce((sum, r) => sum + r.amount, 0);
+    const totalExpenses = expenses.reduce((sum, e) => sum + e.amount, 0);
+
+    return { revenueByCategory, expensesByCategory, totalRevenue, totalExpenses, netProfit: totalRevenue - totalExpenses };
+  };
+
+  const getYieldReport = () => {
+    const filteredEntries = filterByDate(riceEntries, 'createdAt'); // Using createdAt for entries
+    const yieldData = filteredEntries.map(entry => {
+      const output = processingOutputs.find(o => o.entryId === entry.id);
+      return {
+        id: entry.id,
+        client: entry.clientName,
+        inputWeight: entry.totalWeight,
+        outputWeight: output?.totalOutputWeight || 0,
+        yield: output?.yieldPercentage || 0,
+        date: entry.createdAt?.split('T')[0]
+      };
+    }).filter(d => d.outputWeight > 0);
+
+    const avgYield = yieldData.length > 0 
+      ? yieldData.reduce((sum, d) => sum + d.yield, 0) / yieldData.length 
+      : 0;
+
+    return { yieldData, avgYield };
+  };
+
+  const exportToCSV = () => {
+    let headers: string[] = [];
+    let rows: any[][] = [];
+    let filename = `report_${reportType}_${new Date().toISOString().split('T')[0]}.csv`;
+
+    if (reportType === 'inventory') {
+      const stock = getInventoryReport();
+      headers = ['Item', 'Current Stock (Bags)'];
+      rows = Object.entries(stock).map(([item, count]) => [item, count]);
+    } else if (reportType === 'p&l') {
+      const pl = getPLStatement();
+      headers = ['Category', 'Type', 'Amount'];
+      rows = [
+        ...Object.entries(pl.revenueByCategory).map(([cat, amt]) => [cat, 'Revenue', amt]),
+        ...Object.entries(pl.expensesByCategory).map(([cat, amt]) => [cat, 'Expense', amt])
+      ];
+    } else if (reportType === 'yield') {
+      const { yieldData } = getYieldReport();
+      headers = ['Date', 'Client', 'Input Weight (kg)', 'Output Weight (kg)', 'Yield %'];
+      rows = yieldData.map(d => [d.date, d.client, d.inputWeight, d.outputWeight, d.yield]);
+    }
+
+    const csvContent = [headers, ...rows].map(e => e.join(',')).join('\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = filename;
+    link.click();
+  };
+
+  if (loading) {
+    return (
+      <div className="h-64 flex items-center justify-center">
+        <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-accent-green"></div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-8">
+      <div className="flex items-center justify-between">
+        <div>
+          <h3 className="text-2xl font-bold">Business Intelligence</h3>
+          <p className="text-white/40">Analyze operational efficiency and financial performance</p>
+        </div>
+        <button 
+          onClick={exportToCSV}
+          className="btn-primary flex items-center gap-2"
+        >
+          <Download size={18} />
+          Export Report
+        </button>
+      </div>
+
+      {/* Report Selectors & Filters */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div className="lg:col-span-2 glass-card p-6">
+          <label className="text-xs text-white/40 uppercase font-bold mb-4 block">Report Template</label>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            {[
+              { id: 'inventory', label: 'Stock Inventory', icon: Boxes, color: 'text-accent-yellow' },
+              { id: 'p&l', label: 'Profit & Loss', icon: PieChart, color: 'text-accent-green' },
+              { id: 'yield', label: 'Production Yield', icon: Scale, color: 'text-accent-green' }
+            ].map((report) => (
+              <button
+                key={report.id}
+                onClick={() => setReportType(report.id)}
+                className={`p-4 rounded-2xl border transition-all text-left flex flex-col gap-3 ${
+                  reportType === report.id 
+                    ? 'bg-accent-green/10 border-accent-green shadow-lg shadow-accent-green/5' 
+                    : 'bg-white/5 border-white/5 hover:border-white/10'
+                }`}
+              >
+                <report.icon size={24} className={reportType === report.id ? 'text-accent-green' : 'text-white/20'} />
+                <span className={`font-bold text-sm ${reportType === report.id ? 'text-white' : 'text-white/60'}`}>
+                  {report.label}
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="glass-card p-6 space-y-4">
+          <label className="text-xs text-white/40 uppercase font-bold block">Date Range Filter</label>
+          <div className="space-y-3">
+            <div className="space-y-1">
+              <span className="text-[10px] text-white/20 uppercase">From</span>
+              <input 
+                type="date" 
+                className="input-field w-full text-sm"
+                value={dateRange.start}
+                onChange={(e) => setDateRange({...dateRange, start: e.target.value})}
+              />
+            </div>
+            <div className="space-y-1">
+              <span className="text-[10px] text-white/20 uppercase">To</span>
+              <input 
+                type="date" 
+                className="input-field w-full text-sm"
+                value={dateRange.end}
+                onChange={(e) => setDateRange({...dateRange, end: e.target.value})}
+              />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Report Content */}
+      <AnimatePresence mode="wait">
+        {reportType === 'inventory' && (
+          <motion.div 
+            key="inventory"
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -20 }}
+            className="space-y-6"
+          >
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
+              {Object.entries(getInventoryReport()).map(([item, count]: any) => (
+                <div key={item} className="glass-card p-6 border-t-4 border-accent-yellow">
+                  <p className="text-xs text-white/40 uppercase font-bold mb-2">{item.replace(/([A-Z])/g, ' $1')}</p>
+                  <p className="text-3xl font-bold">{count.toLocaleString()} <span className="text-sm text-white/20 font-normal">Bags</span></p>
+                </div>
+              ))}
+            </div>
+            
+            <div className="glass-card p-6">
+              <h4 className="font-bold mb-6 flex items-center gap-2">
+                <Boxes size={18} className="text-accent-yellow" />
+                Current Stock Levels
+              </h4>
+              <div className="space-y-4">
+                {Object.entries(getInventoryReport()).map(([item, count]: any) => (
+                  <div key={item} className="space-y-2">
+                    <div className="flex justify-between text-sm">
+                      <span className="text-white/60 capitalize">{item.replace(/([A-Z])/g, ' $1')}</span>
+                      <span className="font-bold">{count} Bags</span>
+                    </div>
+                    <div className="h-2 bg-white/5 rounded-full overflow-hidden">
+                      <motion.div 
+                        initial={{ width: 0 }}
+                        animate={{ width: `${Math.min(100, (count / 1000) * 100)}%` }}
+                        className="h-full bg-accent-yellow"
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </motion.div>
+        )}
+
+        {reportType === 'p&l' && (
+          <motion.div 
+            key="pl"
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -20 }}
+            className="space-y-6"
+          >
+            {/* P&L Summary */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+              <div className="glass-card p-6 border-l-4 border-accent-green">
+                <p className="text-xs text-white/40 uppercase font-bold mb-2">Total Revenue</p>
+                <p className="text-3xl font-bold text-accent-green">₹{getPLStatement().totalRevenue.toLocaleString()}</p>
+              </div>
+              <div className="glass-card p-6 border-l-4 border-accent-red">
+                <p className="text-xs text-white/40 uppercase font-bold mb-2">Total Expenses</p>
+                <p className="text-3xl font-bold text-accent-red">₹{getPLStatement().totalExpenses.toLocaleString()}</p>
+              </div>
+              <div className="glass-card p-6 border-l-4 border-accent-green bg-accent-green/5">
+                <p className="text-xs text-accent-green uppercase font-bold mb-2">Net Profit</p>
+                <p className="text-3xl font-bold text-accent-green">₹{getPLStatement().netProfit.toLocaleString()}</p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              <div className="glass-card p-6">
+                <h4 className="font-bold mb-6 text-accent-green">Revenue Breakdown</h4>
+                <div className="space-y-4">
+                  {Object.entries(getPLStatement().revenueByCategory).map(([cat, amt]: any) => (
+                    <div key={cat} className="flex justify-between items-center p-3 bg-white/5 rounded-xl">
+                      <span className="text-sm text-white/60">{cat}</span>
+                      <span className="font-bold text-accent-green">₹{amt.toLocaleString()}</span>
+                    </div>
+                  ))}
+                  {Object.keys(getPLStatement().revenueByCategory).length === 0 && (
+                    <p className="text-center py-8 text-white/20 italic text-sm">No revenue recorded in this period</p>
+                  )}
+                </div>
+              </div>
+              <div className="glass-card p-6">
+                <h4 className="font-bold mb-6 text-accent-red">Expense Breakdown</h4>
+                <div className="space-y-4">
+                  {Object.entries(getPLStatement().expensesByCategory).map(([cat, amt]: any) => (
+                    <div key={cat} className="flex justify-between items-center p-3 bg-white/5 rounded-xl">
+                      <span className="text-sm text-white/60">{cat}</span>
+                      <span className="font-bold text-accent-red">₹{amt.toLocaleString()}</span>
+                    </div>
+                  ))}
+                  {Object.keys(getPLStatement().expensesByCategory).length === 0 && (
+                    <p className="text-center py-8 text-white/20 italic text-sm">No expenses recorded in this period</p>
+                  )}
+                </div>
+              </div>
+            </div>
+          </motion.div>
+        )}
+
+        {reportType === 'yield' && (
+          <motion.div 
+            key="yield"
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -20 }}
+            className="space-y-6"
+          >
+            <div className="glass-card p-8 text-center bg-accent-green/5 border border-accent-green/20">
+              <p className="text-sm text-accent-green mb-2 uppercase tracking-wider font-bold">Average Production Yield</p>
+              <p className="text-5xl font-bold text-accent-green">{getYieldReport().avgYield.toFixed(2)}%</p>
+              <p className="text-xs text-white/20 mt-4">Based on {getYieldReport().yieldData.length} processing batches</p>
+            </div>
+
+            <div className="glass-card overflow-hidden">
+              <div className="p-6 border-b border-white/5">
+                <h4 className="font-bold flex items-center gap-2">
+                  <Scale size={18} className="text-accent-green" />
+                  Batch Performance Details
+                </h4>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left">
+                  <thead className="text-xs text-white/40 uppercase tracking-wider border-b border-white/5">
+                    <tr>
+                      <th className="px-6 py-4">Date</th>
+                      <th className="px-6 py-4">Client</th>
+                      <th className="px-6 py-4 text-right">Input (kg)</th>
+                      <th className="px-6 py-4 text-right">Output (kg)</th>
+                      <th className="px-6 py-4 text-right">Yield %</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-white/5">
+                    {getYieldReport().yieldData.map((batch) => (
+                      <tr key={batch.id} className="hover:bg-white/5 transition-colors">
+                        <td className="px-6 py-4 text-sm">{batch.date}</td>
+                        <td className="px-6 py-4 text-sm font-medium">{batch.client}</td>
+                        <td className="px-6 py-4 text-sm text-right text-white/60">{batch.inputWeight.toLocaleString()}</td>
+                        <td className="px-6 py-4 text-sm text-right text-white/60">{batch.outputWeight.toLocaleString()}</td>
+                        <td className="px-6 py-4 text-sm text-right font-bold text-accent-green">{batch.yield.toFixed(2)}%</td>
+                      </tr>
+                    ))}
+                    {getYieldReport().yieldData.length === 0 && (
+                      <tr>
+                        <td colSpan={5} className="px-6 py-12 text-center text-white/20 italic">
+                          No production data available for the selected period
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+

@@ -1,0 +1,212 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "User profile and role information.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "email": { "type": "string", "format": "email" },
+        "displayName": { "type": "string" },
+        "role": { "type": "string", "enum": ["editor", "viewer"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "role"]
+    },
+    "RiceEntry": {
+      "title": "Rice Intake Entry",
+      "description": "Initial entry of rice bags into the system.",
+      "type": "object",
+      "properties": {
+        "clientName": { "type": "string" },
+        "riceMillName": { "type": "string" },
+        "bags": { "type": "number" },
+        "weightPerBag": { "type": "number" },
+        "totalWeight": { "type": "number" },
+        "pricePerBag": { "type": "number" },
+        "totalAmount": { "type": "number" },
+        "description": { "type": "string" },
+        "entryType": { "type": "string", "enum": ["Client", "Self Purchase"] },
+        "status": { "type": "string", "enum": ["Pending", "Processing", "Completed"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string" }
+      },
+      "required": ["clientName", "bags", "weightPerBag", "totalWeight", "pricePerBag", "totalAmount", "entryType", "status", "createdAt"]
+    },
+    "UnloadingLog": {
+      "title": "Unloading Log",
+      "description": "Log of bags unloaded for a specific intake entry.",
+      "type": "object",
+      "properties": {
+        "entryId": { "type": "string" },
+        "bagsUnloaded": { "type": "number" },
+        "date": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["entryId", "bagsUnloaded", "date"]
+    },
+    "ProcessingOutput": {
+      "title": "Processing Output",
+      "description": "Output details after processing a rice intake entry.",
+      "type": "object",
+      "properties": {
+        "entryId": { "type": "string" },
+        "whiteRiceBags": { "type": "number" },
+        "halfBrokenBags": { "type": "number" },
+        "halfBrokenWeight": { "type": "number" },
+        "mixedRiceBags": { "type": "number" },
+        "mixedRiceWeight": { "type": "number" },
+        "blackRiceBagSize": { "type": "number" },
+        "blackRiceTotalWeight": { "type": "number" },
+        "blackRiceOption": { "type": "string", "enum": ["Returned to client", "Sold by business"] },
+        "blackRiceSaleAmount": { "type": "number" },
+        "blackRiceProfit": { "type": "number" },
+        "blackRiceClientShare": { "type": "number" },
+        "totalOutputWeight": { "type": "number" },
+        "yieldPercentage": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["entryId", "totalOutputWeight", "yieldPercentage"]
+    },
+    "DispatchLog": {
+      "title": "Dispatch Log",
+      "description": "Log of bags delivered to the client.",
+      "type": "object",
+      "properties": {
+        "entryId": { "type": "string" },
+        "bagsDelivered": { "type": "number" },
+        "date": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["entryId", "bagsDelivered", "date"]
+    },
+    "Payment": {
+      "title": "Payment Record",
+      "description": "Payment tracking for an intake entry.",
+      "type": "object",
+      "properties": {
+        "entryId": { "type": "string" },
+        "totalAmount": { "type": "number" },
+        "advancePaid": { "type": "number" },
+        "remainingAmount": { "type": "number" },
+        "status": { "type": "string", "enum": ["Paid", "Partial", "Pending"] },
+        "history": { "type": "array", "items": { "type": "object" } },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["entryId", "totalAmount", "remainingAmount", "status"]
+    },
+    "Customer": {
+      "title": "Customer",
+      "description": "Customer details and history.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "phone": { "type": "string" },
+        "email": { "type": "string", "format": "email" },
+        "address": { "type": "string" },
+        "totalTransactions": { "type": "number" },
+        "pendingPayments": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name"]
+    },
+    "FinancialEntry": {
+      "title": "Financial Entry",
+      "description": "Investment, Expense, or Revenue record.",
+      "type": "object",
+      "properties": {
+        "type": { "type": "string", "enum": ["Investment", "Expense", "Revenue"] },
+        "category": { "type": "string" },
+        "amount": { "type": "number" },
+        "description": { "type": "string" },
+        "date": { "type": "string", "format": "date" },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["type", "category", "amount", "date"]
+    },
+    "Machine": {
+      "title": "Machine",
+      "description": "Equipment tracking.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "type": { "type": "string" },
+        "status": { "type": "string", "enum": ["Operational", "Maintenance", "Down"] },
+        "lastMaintenance": { "type": "string", "format": "date" },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "type", "status"]
+    },
+    "LabourLog": {
+      "title": "Labour Log",
+      "description": "Daily labour tracking.",
+      "type": "object",
+      "properties": {
+        "date": { "type": "string", "format": "date" },
+        "shift": { "type": "string", "enum": ["Day", "Night"] },
+        "count": { "type": "number" },
+        "costPerHead": { "type": "number" },
+        "totalCost": { "type": "number" },
+        "description": { "type": "string" },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["date", "shift", "count", "costPerHead"]
+    },
+    "ChatMessage": {
+      "title": "Chat Message",
+      "description": "Internal communication messages.",
+      "type": "object",
+      "properties": {
+        "senderId": { "type": "string" },
+        "senderName": { "type": "string" },
+        "text": { "type": "string" },
+        "timestamp": { "type": "string", "format": "date-time" },
+        "seenBy": { "type": "array", "items": { "type": "string" } }
+      },
+      "required": ["senderId", "text", "timestamp"]
+    },
+    "ActivityLog": {
+      "title": "Activity Log",
+      "description": "System activity logs.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "userName": { "type": "string" },
+        "action": { "type": "string" },
+        "timestamp": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "userName", "action", "timestamp"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "System notifications.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "message": { "type": "string" },
+        "type": { "type": "string", "enum": ["payment", "dispatch", "alert"] },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "message", "type", "read", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": { "schema": "User", "description": "User profiles." },
+    "/rice_entries/{entryId}": { "schema": "RiceEntry", "description": "Rice intake entries." },
+    "/unloading_logs/{logId}": { "schema": "UnloadingLog", "description": "Unloading logs." },
+    "/processing_outputs/{outputId}": { "schema": "ProcessingOutput", "description": "Processing results." },
+    "/dispatch_logs/{logId}": { "schema": "DispatchLog", "description": "Dispatch logs." },
+    "/payments/{paymentId}": { "schema": "Payment", "description": "Payment records." },
+    "/customers/{customerId}": { "schema": "Customer", "description": "Customer records." },
+    "/investments_expenses/{entryId}": { "schema": "FinancialEntry", "description": "Investment, expense, and revenue records." },
+    "/machines/{machineId}": { "schema": "Machine", "description": "Machine tracking." },
+    "/labour_logs/{logId}": { "schema": "LabourLog", "description": "Labour logs." },
+    "/chat_messages/{messageId}": { "schema": "ChatMessage", "description": "Chat messages." },
+    "/activity_logs/{logId}": { "schema": "ActivityLog", "description": "System activity logs." },
+    "/notifications/{notifId}": { "schema": "Notification", "description": "System notifications." }
+  }
+}

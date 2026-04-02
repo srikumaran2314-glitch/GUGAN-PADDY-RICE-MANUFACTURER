@@ -1,0 +1,188 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Collection: users
+    // Fields: uid, email, displayName, photoURL, role, pin, disabled, createdAt
+    //
+    // Collection: rice_entries
+    // Fields: clientName, riceMillName, bags, weightPerBag, totalWeight, pricePerBag, totalAmount, description, entryType, status, createdAt, createdBy
+    //
+    // Collection: unloading_logs
+    // Fields: entryId, bagsUnloaded, date, createdAt
+    //
+    // Collection: processing_outputs
+    // Fields: entryId, whiteRiceBags, halfBrokenBags, halfBrokenWeight, mixedRiceBags, mixedRiceWeight, blackRiceBagSize, blackRiceTotalWeight, blackRiceOption, blackRiceSaleAmount, blackRiceProfit, blackRiceClientShare, totalOutputWeight, yieldPercentage, createdAt
+    //
+    // Collection: dispatch_logs
+    // Fields: entryId, bagsDelivered, date, createdAt
+    //
+    // Collection: payments
+    // Fields: entryId, totalAmount, advancePaid, remainingAmount, status, history, createdAt
+    //
+    // Collection: customers
+    // Fields: name, phone, email, address, totalTransactions, pendingPayments, createdAt
+    //
+    // Collection: investments_expenses
+    // Fields: type, category, amount, description, date, createdBy, createdAt
+    //
+    // Collection: machines
+    // Fields: name, type, status, lastMaintenance, createdBy, createdAt
+    //
+    // Collection: labour_logs
+    // Fields: date, shift, count, costPerHead, totalCost, description, createdBy, createdAt
+    //
+    // Collection: chat_messages
+    // Fields: senderId, senderName, text, timestamp, seenBy
+    //
+    // Collection: activity_logs
+    // Fields: userId, userName, action, timestamp
+    //
+    // Collection: notifications
+    // Fields: title, message, type, read, createdAt
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isAuthenticated() &&
+        (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin' ||
+          (request.auth.token.email == "srikumaran2314@gmail.com" && request.auth.token.email_verified == true));
+    }
+
+    function isEditor() {
+      let role = get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
+      return isAuthenticated() && (role == 'admin' || role == 'editor');
+    }
+
+    function isViewer() {
+      let role = get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
+      return isAuthenticated() && (role == 'admin' || role == 'editor' || role == 'viewer');
+    }
+
+    function isNotDisabled() {
+      return isAuthenticated() && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.disabled != true;
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function isValidString(field, minLen, maxLen) {
+      return request.resource.data[field] is string &&
+        request.resource.data[field].size() >= minLen &&
+        request.resource.data[field].size() <= maxLen;
+    }
+
+    function isValidNumber(field, minVal) {
+      return request.resource.data[field] is number && request.resource.data[field] >= minVal;
+    }
+
+    function isValidEmail(email) {
+      return email is string && email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    function isValidUser(data) {
+      return data.uid is string &&
+             isValidEmail(data.email) &&
+             data.role in ['admin', 'editor', 'viewer'];
+    }
+
+    function isValidRiceEntry(data) {
+      return data.clientName is string &&
+             data.bags is number &&
+             data.status in ['Pending', 'Processing', 'Completed'];
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    match /users/{uid} {
+      allow read: if isAuthenticated() && (request.auth.uid == uid || isAdmin());
+      allow create: if isAuthenticated() && request.auth.uid == uid && isValidUser(request.resource.data);
+      allow update: if isAdmin() || (request.auth.uid == uid && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'photoURL', 'pin']));
+      allow delete: if isAdmin();
+    }
+
+    match /rice_entries/{entryId} {
+      allow read: if isViewer() && isNotDisabled();
+      allow write: if isEditor() && isNotDisabled() && isValidRiceEntry(request.resource.data);
+    }
+
+    match /unloading_logs/{logId} {
+      allow read: if isViewer() && isNotDisabled();
+      allow write: if isEditor() && isNotDisabled();
+    }
+
+    match /processing_outputs/{outputId} {
+      allow read: if isViewer() && isNotDisabled();
+      allow write: if isEditor() && isNotDisabled();
+    }
+
+    match /dispatch_logs/{logId} {
+      allow read: if isViewer() && isNotDisabled();
+      allow write: if isEditor() && isNotDisabled();
+    }
+
+    match /payments/{paymentId} {
+      allow read: if isViewer() && isNotDisabled();
+      allow write: if isEditor() && isNotDisabled();
+    }
+
+    match /customers/{customerId} {
+      allow read: if isViewer() && isNotDisabled();
+      allow write: if isEditor() && isNotDisabled();
+    }
+
+    match /investments_expenses/{entryId} {
+      allow read: if isViewer() && isNotDisabled();
+      allow write: if isEditor() && isNotDisabled();
+    }
+
+    match /machines/{machineId} {
+      allow read: if isViewer() && isNotDisabled();
+      allow write: if isEditor() && isNotDisabled();
+    }
+
+    match /labour_logs/{logId} {
+      allow read: if isViewer() && isNotDisabled();
+      allow write: if isEditor() && isNotDisabled();
+    }
+
+    match /chat_messages/{messageId} {
+      allow read: if isViewer() && isNotDisabled();
+      allow create: if isViewer() && isNotDisabled() && isValidString('text', 1, 1000);
+      allow update: if isViewer() && isNotDisabled() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['seenBy']);
+    }
+
+    match /activity_logs/{logId} {
+      allow read: if isAdmin() && isNotDisabled();
+      allow create: if isAuthenticated() && isNotDisabled();
+    }
+
+    match /notifications/{notifId} {
+      allow read: if isViewer() && isNotDisabled();
+      allow write: if isEditor() && isNotDisabled();
+    }
+  }
+}
