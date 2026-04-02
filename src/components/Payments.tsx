@@ -9,6 +9,7 @@ export default function Payments() {
   const { user, setActiveTab, setCustomerSearchTerm } = useStore();
   const [entries, setEntries] = useState<any[]>([]);
   const [customers, setCustomers] = useState<any[]>([]);
+  const [allPayments, setAllPayments] = useState<any[]>([]);
   const [customerEntries, setCustomerEntries] = useState<any[]>([]);
   const [selectedEntry, setSelectedEntry] = useState<any>(null);
   const [paymentData, setPaymentData] = useState<any>(null);
@@ -29,11 +30,33 @@ export default function Payments() {
       setCustomers(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
     });
 
+    const unsubPayments = onSnapshot(collection(db, 'payments'), (snapshot) => {
+      setAllPayments(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
+    });
+
     return () => {
       unsubEntries();
       unsubCustomers();
+      unsubPayments();
     };
   }, []);
+
+  const PaymentStatusBadge = ({ entryId }: { entryId: string }) => {
+    const payment = allPayments.find(p => p.entryId === entryId);
+    const status = payment?.status || 'Pending';
+    
+    const colors = {
+      'Paid': 'bg-accent-green/20 text-accent-green border-accent-green/30',
+      'Partial': 'bg-accent-yellow/20 text-accent-yellow border-accent-yellow/30',
+      'Pending': 'bg-accent-red/20 text-accent-red border-accent-red/30'
+    };
+
+    return (
+      <span className={`text-[9px] px-2 py-0.5 rounded-full font-bold uppercase border ${colors[status as keyof typeof colors]}`}>
+        {status}
+      </span>
+    );
+  };
 
   const getCustomerPhone = (name: string) => {
     const customer = customers.find(c => c.name === name);
@@ -173,7 +196,13 @@ export default function Payments() {
                     <Phone size={10} /> {getCustomerPhone(entry.clientName)}
                   </p>
                 </div>
-                <p className="text-xs text-accent-green font-bold">₹{entry.totalAmount.toLocaleString()}</p>
+                <div className="text-right">
+                  <p className="text-xs text-accent-green font-bold">₹{entry.totalAmount.toLocaleString()}</p>
+                  <div className="mt-1">
+                    {/* We need to find the payment status for this entry */}
+                    <PaymentStatusBadge entryId={entry.id} />
+                  </div>
+                </div>
               </div>
               <div className="flex items-center gap-4 text-xs text-white/40">
                 <span className="flex items-center gap-1"><Calendar size={12} /> {format(new Date(entry.createdAt), 'dd MMM')}</span>
@@ -232,10 +261,18 @@ export default function Payments() {
                   <div className="flex items-center gap-2">
                     {paymentData?.status === 'Paid' ? (
                       <CheckCircle2 size={16} className="text-accent-green" />
-                    ) : (
+                    ) : paymentData?.status === 'Partial' ? (
                       <AlertCircle size={16} className="text-accent-yellow" />
+                    ) : (
+                      <AlertCircle size={16} className="text-accent-red" />
                     )}
-                    <p className="text-lg font-bold">{paymentData?.status || 'Pending'}</p>
+                    <p className={`text-lg font-bold ${
+                      paymentData?.status === 'Paid' ? 'text-accent-green' : 
+                      paymentData?.status === 'Partial' ? 'text-accent-yellow' : 
+                      'text-accent-red'
+                    }`}>
+                      {paymentData?.status || 'Pending'}
+                    </p>
                   </div>
                 </div>
               </div>

@@ -96,6 +96,17 @@ export const useStore = create<AppState>((set, get) => ({
           ...profile,
           createdAt: new Date().toISOString()
         });
+
+        // Notify Super Admin about new registration
+        if (!approved) {
+          await addDoc(collection(db, 'notifications'), {
+            title: 'New User Registration',
+            message: `${displayName} (${email}) is waiting for approval.`,
+            type: 'alert',
+            read: false,
+            createdAt: new Date().toISOString()
+          });
+        }
       } else {
         const data = userDoc.data() as UserProfile;
         if (data.disabled) {

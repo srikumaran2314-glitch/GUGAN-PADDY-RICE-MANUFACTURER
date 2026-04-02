@@ -117,7 +117,7 @@
       "type": "object",
       "properties": {
         "type": { "type": "string", "enum": ["Investment", "Expense", "Revenue"] },
-        "category": { "type": "string" },
+        "category": { "type": "string", "enum": ["Labour", "Transport", "Maintenance", "Current Bill", "Utility", "Fuel", "Tax/Govt Fees", "Raw Material", "Rice Sale", "Black Rice Sale", "Service Fee", "Capital", "Machine", "Infrastructure", "Other"] },
         "amount": { "type": "number" },
         "description": { "type": "string" },
         "date": { "type": "string", "format": "date" },
@@ -207,6 +207,25 @@
         "createdBy": { "type": "string" }
       },
       "required": ["date", "serviceType", "cost", "createdAt"]
+    },
+    "RiceSale": {
+      "title": "Rice Sale",
+      "description": "Sale of processed rice from own stock.",
+      "type": "object",
+      "properties": {
+        "customerId": { "type": "string" },
+        "customerName": { "type": "string" },
+        "quantityBags": { "type": "number" },
+        "weightPerBag": { "type": "number" },
+        "totalWeight": { "type": "number" },
+        "pricePerKg": { "type": "number" },
+        "totalAmount": { "type": "number" },
+        "sieveSize": { "type": "string", "description": "Machine configuration/notes for the sieve size." },
+        "date": { "type": "string", "format": "date" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string" }
+      },
+      "required": ["customerName", "quantityBags", "totalAmount", "date"]
     }
   },
   "firestore": {
@@ -223,6 +242,7 @@
     "/labour_logs/{logId}": { "schema": "LabourLog", "description": "Labour logs." },
     "/chat_messages/{messageId}": { "schema": "ChatMessage", "description": "Chat messages." },
     "/activity_logs/{logId}": { "schema": "ActivityLog", "description": "System activity logs." },
-    "/notifications/{notifId}": { "schema": "Notification", "description": "System notifications." }
+    "/notifications/{notifId}": { "schema": "Notification", "description": "System notifications." },
+    "/rice_sales/{saleId}": { "schema": "RiceSale", "description": "Sales of own processed rice." }
   }
 }

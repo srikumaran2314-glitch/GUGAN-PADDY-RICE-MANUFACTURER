@@ -45,6 +45,9 @@ service cloud.firestore {
     // Collection: notifications
     // Fields: title, message, type, read, createdAt
     //
+    // Collection: rice_sales
+    // Fields: customerId, customerName, quantityBags, weightPerBag, totalWeight, pricePerKg, totalAmount, sieveSize, date, createdAt, createdBy
+    //
     // ===============================================================
 
     // ===============================================================
@@ -196,6 +199,11 @@ service cloud.firestore {
     }
 
     match /notifications/{notifId} {
+      allow read: if isViewer() && isNotDisabled();
+      allow write: if isEditor() && isNotDisabled();
+    }
+
+    match /rice_sales/{saleId} {
       allow read: if isViewer() && isNotDisabled();
       allow write: if isEditor() && isNotDisabled();
     }

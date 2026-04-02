@@ -23,7 +23,8 @@ import {
   Shield,
   CheckCircle,
   ArrowRight,
-  AlertCircle
+  AlertCircle,
+  ShoppingBag
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import Dashboard from './components/Dashboard';
@@ -37,6 +38,7 @@ import InvestmentsExpenses from './components/InvestmentsExpenses';
 import Reports from './components/Reports';
 import Chat from './components/Chat';
 import AdminPanel from './components/AdminPanel';
+import RiceSales from './components/RiceSales';
 
 export default function App() {
   const { user, loading, setUser, setLoading, fetchUserRole, activeTab, setActiveTab, logActivity } = useStore();
@@ -44,6 +46,7 @@ export default function App() {
   const [authError, setAuthError] = useState<string | null>(null);
   const [showNotifications, setShowNotifications] = useState(false);
   const [notifications, setNotifications] = useState<any[]>([]);
+  const [pendingUsersCount, setPendingUsersCount] = useState(0);
   const [isPinAuthenticated, setIsPinAuthenticated] = useState(false);
   const [pinInput, setPinInput] = useState('');
   const [isLoggingIn, setIsLoggingIn] = useState(false);
@@ -82,6 +85,17 @@ export default function App() {
         setNotifications(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
       }, (error) => {
         handleFirestoreError(error, OperationType.GET, 'notifications');
+      });
+      return () => unsub();
+    }
+  }, [user]);
+
+  // Pending Users Listener (for Super Admin)
+  useEffect(() => {
+    if (user?.email === 'srikumaran2314@gmail.com') {
+      const unsub = onSnapshot(collection(db, 'users'), (snapshot) => {
+        const pending = snapshot.docs.filter(doc => !doc.data().approved).length;
+        setPendingUsersCount(pending);
       });
       return () => unsub();
     }
@@ -333,6 +347,7 @@ export default function App() {
     { id: 'dispatch', label: 'Dispatch', icon: Truck },
     { id: 'payments', label: 'Payments', icon: CreditCard },
     { id: 'customers', label: 'Customers', icon: Users },
+    { id: 'rice-sales', label: 'Rice Sales', icon: ShoppingBag },
     { id: 'investments', label: 'Investments & Expenses', icon: TrendingUp },
     { id: 'reports', label: 'Reports', icon: FileText },
     { id: 'chat', label: 'Chat', icon: MessageSquare },
@@ -353,6 +368,7 @@ export default function App() {
       case 'dispatch': return <Dispatch />;
       case 'payments': return <Payments />;
       case 'customers': return <Customers />;
+      case 'rice-sales': return <RiceSales />;
       case 'investments': return <InvestmentsExpenses />;
       case 'reports': return <Reports />;
       case 'chat': return <Chat />;
@@ -395,7 +411,7 @@ export default function App() {
             <button
               key={item.id}
               onClick={() => setActiveTab(item.id)}
-              className={`w-full flex items-center gap-4 p-3 rounded-xl transition-all ${
+              className={`w-full flex items-center gap-4 p-3 rounded-xl transition-all relative ${
                 activeTab === item.id 
                   ? 'bg-accent-green text-black font-semibold' 
                   : 'text-white/60 hover:bg-white/5 hover:text-white'
@@ -403,6 +419,11 @@ export default function App() {
             >
               <item.icon size={20} />
               {isSidebarOpen && <span>{item.label}</span>}
+              {item.id === 'admin' && pendingUsersCount > 0 && (
+                <span className={`absolute ${isSidebarOpen ? 'right-4' : 'top-2 right-2'} w-5 h-5 bg-accent-red text-white text-[10px] font-bold rounded-full flex items-center justify-center border-2 border-bg shadow-lg animate-pulse`}>
+                  {pendingUsersCount}
+                </span>
+              )}
             </button>
           ))}
         </nav>

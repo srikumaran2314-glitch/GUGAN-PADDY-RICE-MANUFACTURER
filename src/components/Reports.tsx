@@ -14,7 +14,8 @@ import {
   Scale,
   Boxes,
   PieChart as PieChartIcon,
-  FileDown
+  FileDown,
+  ShoppingBag
 } from 'lucide-react';
 import { collection, onSnapshot, query, orderBy, where, getDocs } from 'firebase/firestore';
 import { db } from '../firebase';
@@ -46,6 +47,7 @@ export default function Reports() {
   
   const [financialData, setFinancialData] = useState<any[]>([]);
   const [riceEntries, setRiceEntries] = useState<any[]>([]);
+  const [riceSales, setRiceSales] = useState<any[]>([]);
   const [processingOutputs, setProcessingOutputs] = useState<any[]>([]);
   const [unloadingLogs, setUnloadingLogs] = useState<any[]>([]);
   const [dispatchLogs, setDispatchLogs] = useState<any[]>([]);
@@ -60,6 +62,10 @@ export default function Reports() {
 
     const unsubRice = onSnapshot(collection(db, 'rice_entries'), (snapshot) => {
       setRiceEntries(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
+    });
+
+    const unsubSales = onSnapshot(collection(db, 'rice_sales'), (snapshot) => {
+      setRiceSales(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
     });
 
     const unsubProcessing = onSnapshot(collection(db, 'processing_outputs'), (snapshot) => {
@@ -82,6 +88,7 @@ export default function Reports() {
     return () => {
       unsubFinancial();
       unsubRice();
+      unsubSales();
       unsubProcessing();
       unsubUnloading();
       unsubDispatch();
@@ -214,6 +221,21 @@ export default function Reports() {
     return { sortedMonths, totalPayroll };
   }, [labourLogs, dateRange]);
 
+  const riceSalesReport = useMemo(() => {
+    const filteredSales = filterByDate(riceSales, 'date');
+    const totalRevenue = filteredSales.reduce((sum, s) => sum + s.totalAmount, 0);
+    const totalBags = filteredSales.reduce((sum, s) => sum + s.quantityBags, 0);
+    
+    const salesByCustomer = filteredSales.reduce((acc: any, curr: any) => {
+      acc[curr.customerName] = (acc[curr.customerName] || 0) + curr.totalAmount;
+      return acc;
+    }, {});
+
+    const pieData = Object.entries(salesByCustomer).map(([name, value]) => ({ name, value }));
+
+    return { filteredSales, totalRevenue, totalBags, pieData };
+  }, [riceSales, dateRange]);
+
   const exportToCSV = () => {
     let headers: string[] = [];
     let rows: any[][] = [];
@@ -245,6 +267,12 @@ export default function Reports() {
       rows = [
         ...payrollReport.sortedMonths.map(m => [m.month, m.totalWorkers, m.entries, m.totalCost]),
         ['', '', 'TOTAL PAYROLL', payrollReport.totalPayroll]
+      ];
+    } else if (reportType === 'rice-sales') {
+      headers = ['Date', 'Customer', 'Bags', 'Weight/Bag', 'Price/Kg', 'Total Amount', 'Sieve Size'];
+      rows = [
+        ...riceSalesReport.filteredSales.map(s => [s.date, s.customerName, s.quantityBags, s.weightPerBag, s.pricePerKg, s.totalAmount, s.sieveSize || '']),
+        ['', '', 'TOTAL BAGS', riceSalesReport.totalBags, '', 'TOTAL REVENUE', riceSalesReport.totalRevenue]
       ];
     }
 
@@ -308,6 +336,16 @@ export default function Reports() {
         body: p.sortedMonths.map(m => [m.month, m.totalWorkers, m.entries, `Rs. ${m.totalCost.toLocaleString()}`]),
         theme: 'grid'
       });
+    } else if (reportType === 'rice-sales') {
+      const rs = riceSalesReport;
+      doc.text(`Total Revenue: Rs. ${rs.totalRevenue.toLocaleString()}`, 14, 45);
+      doc.text(`Total Bags Sold: ${rs.totalBags}`, 14, 51);
+      (doc as any).autoTable({
+        startY: 60,
+        head: [['Date', 'Customer', 'Bags', 'Amount', 'Sieve Size']],
+        body: rs.filteredSales.map(s => [s.date, s.customerName, s.quantityBags, `Rs. ${s.totalAmount.toLocaleString()}`, s.sieveSize || '']),
+        theme: 'grid'
+      });
     }
 
     doc.save(`report_${reportType}_${new Date().toISOString().split('T')[0]}.pdf`);
@@ -368,6 +406,7 @@ export default function Reports() {
             {[
               { id: 'inventory', label: 'Stock Inventory', icon: Boxes, color: 'text-accent-yellow' },
               { id: 'p&l', label: 'Profit & Loss', icon: PieChartIcon, color: 'text-accent-green' },
+              { id: 'rice-sales', label: 'Rice Sales', icon: ShoppingBag, color: 'text-accent-blue' },
               { id: 'yield', label: 'Production Yield', icon: Scale, color: 'text-accent-green' },
               { id: 'payroll', label: 'Labour Payroll', icon: Users, color: 'text-accent-green' }
             ].map((report) => (
@@ -592,6 +631,95 @@ export default function Reports() {
                   {Object.keys(plStatement.expensesByCategory).length === 0 && (
                     <p className="text-center py-8 text-white/20 italic text-sm">No expenses recorded in this period</p>
                   )}
+                </div>
+              </div>
+            </div>
+          </motion.div>
+        )}
+
+        {reportType === 'rice-sales' && (
+          <motion.div 
+            key="rice-sales"
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -20 }}
+            className="space-y-6"
+          >
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              <div className="glass-card p-6 border-l-4 border-accent-blue">
+                <p className="text-xs text-white/40 uppercase font-bold mb-2">Total Sales Revenue</p>
+                <p className="text-3xl font-bold text-accent-blue">₹{riceSalesReport.totalRevenue.toLocaleString()}</p>
+              </div>
+              <div className="glass-card p-6 border-l-4 border-accent-yellow">
+                <p className="text-xs text-white/40 uppercase font-bold mb-2">Total Bags Sold</p>
+                <p className="text-3xl font-bold text-accent-yellow">{riceSalesReport.totalBags.toLocaleString()} Bags</p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              <div className="glass-card p-6 h-[400px]">
+                <h4 className="font-bold mb-6 flex items-center gap-2">
+                  <PieChartIcon size={18} className="text-accent-blue" />
+                  Sales by Customer
+                </h4>
+                <ResponsiveContainer width="100%" height="80%">
+                  <PieChart>
+                    <Pie
+                      data={riceSalesReport.pieData.length > 0 ? riceSalesReport.pieData : [{ name: 'No Data', value: 1 }]}
+                      cx="50%"
+                      cy="50%"
+                      innerRadius={60}
+                      outerRadius={80}
+                      paddingAngle={5}
+                      dataKey="value"
+                    >
+                      {riceSalesReport.pieData.map((entry, index) => (
+                        <Cell key={`cell-${index}`} fill={`hsl(${index * 60}, 70%, 50%)`} />
+                      ))}
+                    </Pie>
+                    <Tooltip 
+                      contentStyle={{ backgroundColor: '#121212', border: '1px solid #ffffff10', borderRadius: '12px' }}
+                    />
+                    <Legend />
+                  </PieChart>
+                </ResponsiveContainer>
+              </div>
+
+              <div className="glass-card overflow-hidden">
+                <div className="p-6 border-b border-white/5">
+                  <h4 className="font-bold flex items-center gap-2">
+                    <FileText size={18} className="text-accent-blue" />
+                    Recent Sales Transactions
+                  </h4>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left">
+                    <thead className="text-xs text-white/40 uppercase tracking-wider border-b border-white/5">
+                      <tr>
+                        <th className="px-6 py-4">Date</th>
+                        <th className="px-6 py-4">Customer</th>
+                        <th className="px-6 py-4 text-right">Bags</th>
+                        <th className="px-6 py-4 text-right">Amount</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-white/5">
+                      {riceSalesReport.filteredSales.map((sale) => (
+                        <tr key={sale.id} className="hover:bg-white/5 transition-colors">
+                          <td className="px-6 py-4 text-sm">{sale.date}</td>
+                          <td className="px-6 py-4 text-sm font-medium">{sale.customerName}</td>
+                          <td className="px-6 py-4 text-sm text-right text-white/60">{sale.quantityBags}</td>
+                          <td className="px-6 py-4 text-sm text-right font-bold text-accent-blue">₹{sale.totalAmount.toLocaleString()}</td>
+                        </tr>
+                      ))}
+                      {riceSalesReport.filteredSales.length === 0 && (
+                        <tr>
+                          <td colSpan={4} className="px-6 py-12 text-center text-white/20 italic">
+                            No sales records for this period
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
                 </div>
               </div>
             </div>

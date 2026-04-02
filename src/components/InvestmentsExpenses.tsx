@@ -257,7 +257,11 @@ export default function InvestmentsExpenses() {
                           <option value="Labour">Labour</option>
                           <option value="Transport">Transport</option>
                           <option value="Maintenance">Maintenance</option>
-                          <option value="Electricity">Electricity</option>
+                          <option value="Current Bill">Current Bill</option>
+                          <option value="Utility">Utility</option>
+                          <option value="Fuel">Fuel</option>
+                          <option value="Tax/Govt Fees">Tax/Govt Fees</option>
+                          <option value="Raw Material">Raw Material</option>
                           <option value="Other">Other</option>
                         </>
                       ) : formData.type === 'Investment' ? (

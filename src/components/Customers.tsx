@@ -14,7 +14,7 @@ import {
   Edit2,
   Trash2
 } from 'lucide-react';
-import { collection, onSnapshot, query, orderBy, addDoc, serverTimestamp, doc, updateDoc, deleteDoc } from 'firebase/firestore';
+import { collection, onSnapshot, query, orderBy, addDoc, serverTimestamp, doc, updateDoc, deleteDoc, where } from 'firebase/firestore';
 import { db } from '../firebase';
 import { useStore } from '../store';
 import { motion, AnimatePresence } from 'motion/react';
@@ -29,6 +29,9 @@ export default function Customers() {
     setSearchTerm(customerSearchTerm);
   }, [customerSearchTerm]);
   const [selectedCustomer, setSelectedCustomer] = useState<any>(null);
+  const [viewingHistory, setViewingHistory] = useState<any>(null);
+  const [customerPayments, setCustomerPayments] = useState<any[]>([]);
+  const [customerEntries, setCustomerEntries] = useState<any[]>([]);
   const [formData, setFormData] = useState({
     name: '',
     phone: '',
@@ -38,15 +41,26 @@ export default function Customers() {
   });
 
   useEffect(() => {
-    const q = query(collection(db, 'customers'), orderBy('name', 'asc'));
-    const unsub = onSnapshot(q, (snapshot) => {
-      setCustomers(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
-    });
-    return () => {
-      unsub();
-      setCustomerSearchTerm('');
-    };
-  }, []);
+    if (viewingHistory) {
+      const qEntries = query(collection(db, 'rice_entries'), where('clientName', '==', viewingHistory.name));
+      const unsubEntries = onSnapshot(qEntries, (snapshot) => {
+        const entries = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+        setCustomerEntries(entries);
+        
+        const entryIds = entries.map(e => e.id);
+        if (entryIds.length > 0) {
+          const qPayments = query(collection(db, 'payments'), where('entryId', 'in', entryIds));
+          const unsubPayments = onSnapshot(qPayments, (pSnapshot) => {
+            setCustomerPayments(pSnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
+          });
+          return unsubPayments;
+        } else {
+          setCustomerPayments([]);
+        }
+      });
+      return () => unsubEntries();
+    }
+  }, [viewingHistory]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -165,6 +179,14 @@ export default function Customers() {
               </div>
             </div>
 
+            <button 
+              onClick={() => setViewingHistory(customer)}
+              className="w-full py-2 mb-4 rounded-xl bg-white/5 hover:bg-white/10 text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 transition-all"
+            >
+              <History size={14} />
+              View Payment History
+            </button>
+
             <div className="grid grid-cols-2 gap-4 pt-4 border-t border-white/5">
               <div>
                 <p className="text-[10px] text-white/40 uppercase font-bold mb-1">Total Orders</p>
@@ -184,6 +206,100 @@ export default function Customers() {
           </motion.div>
         ))}
       </div>
+
+      {/* Payment History Modal */}
+      <AnimatePresence>
+        {viewingHistory && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+            <motion.div 
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 20 }}
+              className="glass-card p-8 max-w-2xl w-full max-h-[80vh] overflow-y-auto"
+            >
+              <div className="flex items-center justify-between mb-8">
+                <div>
+                  <h3 className="text-2xl font-bold">{viewingHistory.name}</h3>
+                  <p className="text-white/40">Complete Payment & Order History</p>
+                </div>
+                <button onClick={() => setViewingHistory(null)} className="p-2 hover:bg-white/5 rounded-xl">
+                  <XCircle size={24} />
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-8">
+                <div className="p-4 rounded-xl bg-white/5 border border-white/5">
+                  <p className="text-[10px] text-white/40 uppercase font-bold mb-1">Total Orders</p>
+                  <p className="text-xl font-bold text-accent-yellow">{customerEntries.length}</p>
+                </div>
+                <div className="p-4 rounded-xl bg-white/5 border border-white/5">
+                  <p className="text-[10px] text-white/40 uppercase font-bold mb-1">Total Paid</p>
+                  <p className="text-xl font-bold text-accent-green">
+                    ₹{customerPayments.reduce((sum, p) => sum + (p.advancePaid || 0), 0).toLocaleString()}
+                  </p>
+                </div>
+                <div className="p-4 rounded-xl bg-white/5 border border-white/5">
+                  <p className="text-[10px] text-white/40 uppercase font-bold mb-1">Outstanding</p>
+                  <p className="text-xl font-bold text-accent-red">
+                    ₹{customerPayments.reduce((sum, p) => sum + (p.remainingAmount || 0), 0).toLocaleString()}
+                  </p>
+                </div>
+              </div>
+
+              <div className="space-y-6">
+                <h4 className="font-bold flex items-center gap-2">
+                  <Package size={18} className="text-accent-yellow" />
+                  Order & Payment Details
+                </h4>
+                <div className="space-y-4">
+                  {customerEntries.map(entry => {
+                    const payment = customerPayments.find(p => p.entryId === entry.id);
+                    return (
+                      <div key={entry.id} className="p-4 rounded-xl bg-white/5 border border-white/5">
+                        <div className="flex justify-between items-start mb-4">
+                          <div>
+                            <p className="font-bold">{entry.bags} Bags - {entry.entryType}</p>
+                            <p className="text-xs text-white/40">{new Date(entry.createdAt).toLocaleDateString()}</p>
+                          </div>
+                          <div className="text-right">
+                            <p className="font-bold text-accent-green">₹{entry.totalAmount?.toLocaleString()}</p>
+                            <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold uppercase border ${
+                              payment?.status === 'Paid' ? 'bg-accent-green/20 text-accent-green border-accent-green/30' :
+                              payment?.status === 'Partial' ? 'bg-accent-yellow/20 text-accent-yellow border-accent-yellow/30' :
+                              'bg-accent-red/20 text-accent-red border-accent-red/30'
+                            }`}>
+                              {payment?.status || 'Pending'}
+                            </span>
+                          </div>
+                        </div>
+                        
+                        {payment?.history && payment.history.length > 0 && (
+                          <div className="pl-4 border-l-2 border-white/10 space-y-2">
+                            <p className="text-[10px] text-white/40 uppercase font-bold">Payment Timeline</p>
+                            {payment.history.map((h: any, idx: number) => (
+                              <div key={idx} className="flex justify-between items-center text-xs">
+                                <span className="text-white/60">{new Date(h.date).toLocaleDateString()} - {h.method}</span>
+                                <span className={h.type === 'Outgoing' ? 'text-accent-red' : 'text-accent-green'}>
+                                  {h.type === 'Outgoing' ? '-' : '+'} ₹{h.amount.toLocaleString()}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                  {customerEntries.length === 0 && (
+                    <div className="p-8 text-center text-white/20 italic">
+                      No orders found for this customer
+                    </div>
+                  )}
+                </div>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
 
       {/* Customer Form Modal */}
       <AnimatePresence>
